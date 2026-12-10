@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import CONF_ROOMS, DOMAIN, NAME, PRESET_MANUAL, PRESET_NIGHT
@@ -86,12 +85,10 @@ def _async_sync_devices(
 ) -> None:
     """Create a device per room, drop devices of rooms that no longer exist."""
     devices = dr.async_get(hass)
-    entities = er.async_get(hass)
     room_ids = {room.room_id for room in rooms}
 
     for room in rooms:
-        current_entity = entities.async_get(f"climate.{room.room_id}")
-        area_id = current_entity.area_id if current_entity is not None else None
+        # The area is suggested by name; async_get_or_create has no area_id argument.
         devices.async_get_or_create(
             config_entry_id=entry.entry_id,
             identifiers={(DOMAIN, room.room_id)},
@@ -99,8 +96,7 @@ def _async_sync_devices(
             manufacturer=NAME,
             model="Room thermostat",
             entry_type=dr.DeviceEntryType.SERVICE,
-            suggested_area=room.name if area_id is None else None,
-            area_id=area_id,
+            suggested_area=room.name,
         )
 
     for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
