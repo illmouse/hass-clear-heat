@@ -305,9 +305,14 @@ class HeatingManager:
         )
         if preset is None:
             return
-        # The current target only serves a preset without a value for the room.
+        # A preset without a value for the room falls back to that room's
+        # manual temperature. Falling back to the target the room runs with
+        # would keep the temperature when switching between such presets.
         await self.async_set_room_target(
-            room_id, preset, runtime.target_temperature, room_id
+            room_id,
+            preset,
+            self.manual_preset.temperature_for(room_id, DEFAULT_PRESET_TEMPERATURE),
+            room_id,
         )
 
     async def async_apply_preset_to_all(self, preset_id: str) -> None:
