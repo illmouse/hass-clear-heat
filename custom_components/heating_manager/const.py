@@ -25,6 +25,9 @@ CONF_PRESET_TEMPERATURES = "temperatures"
 # is hidden from the preset picker.
 PRESET_MANUAL = "manual"
 PRESET_NIGHT = "night"
+# State of a room that keeps its temperature without an active preset.
+# Home Assistant sends this value from the preset picker to leave a preset.
+PRESET_NONE = "none"
 BUILTIN_PRESETS = (PRESET_MANUAL, PRESET_NIGHT)
 DEFAULT_PRESET_TEMPERATURE = 18.0
 

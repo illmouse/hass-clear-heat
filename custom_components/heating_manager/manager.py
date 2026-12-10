@@ -22,6 +22,7 @@ from .const import (
     DEFAULT_PRESET_TEMPERATURE,
     PRESET_MANUAL,
     PRESET_NIGHT,
+    PRESET_NONE,
 )
 from .models import Preset
 
@@ -326,6 +327,15 @@ class HeatingManager:
         runtime.target_temperature = value
         runtime.manual_temperature = value
         self.manual_preset.temperatures[room_id] = value
+        self.async_schedule_save()
+        self.async_notify_listeners([room_id])
+
+    async def async_clear_preset(self, room_id: str) -> None:
+        """Leave the presets of a room, keeping its current target temperature."""
+        runtime = self.runtime.get(room_id)
+        if runtime is None:
+            return
+        runtime.preset_id = PRESET_NONE
         self.async_schedule_save()
         self.async_notify_listeners([room_id])
 

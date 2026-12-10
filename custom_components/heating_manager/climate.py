@@ -17,10 +17,15 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import ATTR_PRESET_TEMPERATURES, DOMAIN
+from .const import ATTR_PRESET_TEMPERATURES, DOMAIN, PRESET_MANUAL, PRESET_NONE
 from .manager import HeatingManager, RoomRuntime
 
 SUPPORTED_HVAC_MODES = [HVACMode.OFF, HVACMode.HEAT]
+
+
+def _preset_options(manager: HeatingManager) -> list[str]:
+    """Return the presets plus the choice to leave them."""
+    return [*manager.preset_options(), PRESET_NONE]
 
 
 async def async_setup_entry(
@@ -53,7 +58,7 @@ class RoomThermostat(ClimateEntity):
         self._attr_unique_id = f"{DOMAIN}_{room_id}"
         # The device already carries the room name, so the entity adds none.
         self._attr_name = None
-        self._attr_preset_modes = manager.preset_options()
+        self._attr_preset_modes = _preset_options(manager)
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, room_id)})
 
     @property
@@ -86,9 +91,11 @@ class RoomThermostat(ClimateEntity):
 
     @property
     def preset_mode(self) -> str | None:
-        """Return the active preset, or None for a manual change."""
+        """Return the active preset, including the manual change."""
         preset_id = self._runtime.preset_id
-        return preset_id if preset_id in self._attr_preset_modes else None
+        if preset_id in self._attr_preset_modes or preset_id == PRESET_MANUAL:
+            return preset_id
+        return None
 
     @property
     def hvac_mode(self) -> HVACMode:
@@ -146,8 +153,11 @@ class RoomThermostat(ClimateEntity):
         self.async_write_ha_state()
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Apply a global preset to this room."""
-        await self._manager.async_apply_preset(self._room_id, preset_mode)
+        """Apply a global preset to this room, or leave the presets."""
+        if preset_mode == PRESET_NONE:
+            await self._manager.async_clear_preset(self._room_id)
+        else:
+            await self._manager.async_apply_preset(self._room_id, preset_mode)
         self.async_write_ha_state()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
@@ -183,11 +193,11 @@ class RoomThermostat(ClimateEntity):
     @callback
     def _handle_tracked_change(self, _event) -> None:
         """Refresh the entity when a bound entity changes."""
-        self._attr_preset_modes = self._manager.preset_options()
+        self._attr_preset_modes = _preset_options(self._manager)
         self.async_write_ha_state()
 
     @callback
     def _handle_manager_update(self) -> None:
         """Refresh the entity when presets are edited through the options flow."""
-        self._attr_preset_modes = self._manager.preset_options()
+        self._attr_preset_modes = _preset_options(self._manager)
         self.async_write_ha_state()
