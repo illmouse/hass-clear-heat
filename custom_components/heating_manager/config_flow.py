@@ -79,10 +79,7 @@ def _room_schema(
                     multiple=True,
                 )
             ),
-            vol.Optional(
-                CONF_TEMPERATURE_INPUT,
-                default=defaults.get(CONF_TEMPERATURE_INPUT),
-            ): selector.EntitySelector(
+            vol.Optional(CONF_TEMPERATURE_INPUT): selector.EntitySelector(
                 selector.EntitySelectorConfig(
                     domain="number", device_class="temperature"
                 )
@@ -186,6 +183,12 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
         index = self._room_index(rooms, self._selected_room_id)
         if index is None:
             return self.async_abort(reason="room_not_found")
+        # The optional temperature input has no marker default, so the current
+        # binding is offered through the field description instead.
+        placeholders = {
+            "current_temperature_input": rooms[index].get(CONF_TEMPERATURE_INPUT)
+            or "-"
+        }
         if user_input is not None:
             updated = _scalar_defaults(dict(user_input))
             updated[CONF_THERMOSTATS] = list(user_input.get(CONF_THERMOSTATS) or [])
@@ -197,6 +200,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
                     step_id="edit_room_settings",
                     data_schema=_room_schema(user_input),
                     errors={"base": "no_thermostats"},
+                    description_placeholders=placeholders,
                 )
             updated[CONF_ROOM_ID] = rooms[index][CONF_ROOM_ID]
             rooms[index] = updated
@@ -205,6 +209,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="edit_room_settings",
             data_schema=_room_schema(dict(rooms[index])),
+            description_placeholders=placeholders,
         )
 
     async def async_step_delete_room(

@@ -54,13 +54,16 @@
       },
       "edit_room_settings": {
         "title": "Room settings",
-        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors or the remote temperature input of the room.",
+        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors or the remote temperature input of the room. Current remote temperature input: {current_temperature_input}.",
         "data": {
           "name": "Room name",
           "thermostats": "Real thermostats",
           "temperature_sensor": "Room temperature sensor",
           "opening_sensors": "Opening sensors (doors and windows)",
           "temperature_input": "Remote temperature input of the real thermostat"
+        },
+        "data_description": {
+          "temperature_input": "Leave empty to stop forwarding the room temperature."
         }
       },
       "delete_room": {
