@@ -1,0 +1,282 @@
+"""Runtime model: rooms, thermostat bindings and the global presets."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+import logging
+from typing import TYPE_CHECKING
+
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_state_change_event
+
+from .const import (
+    CONF_OPENING_SENSORS,
+    CONF_PRESET_TEMPERATURES,
+    CONF_ROOM_ID,
+    CONF_ROOM_NAME,
+    CONF_TEMPERATURE_SENSOR,
+    CONF_THERMOSTATS,
+    CONF_TEMPERATURE_INPUT,
+    DEFAULT_PRESET_TEMPERATURE,
+    PRESET_MANUAL,
+    PRESET_NIGHT,
+)
+from .models import Preset
+
+if TYPE_CHECKING:
+    from .store import HeatingStore
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class RoomConfig:
+    """The bindings of one room thermostat."""
+
+    room_id: str
+    name: str
+    thermostats: list[str]
+    temperature_sensor: str | None
+    opening_sensors: list[str]
+    temperature_input: str | None = None
+
+    def as_dict(self) -> dict:
+        """Return the stored representation."""
+        return {
+            CONF_ROOM_ID: self.room_id,
+            CONF_ROOM_NAME: self.name,
+            CONF_THERMOSTATS: list(self.thermostats),
+            CONF_TEMPERATURE_SENSOR: self.temperature_sensor,
+            CONF_OPENING_SENSORS: list(self.opening_sensors),
+            CONF_TEMPERATURE_INPUT: self.temperature_input,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> RoomConfig:
+        """Build a room configuration from stored data."""
+        thermostats = data.get(CONF_THERMOSTATS) or []
+        if isinstance(thermostats, str):
+            thermostats = [thermostats]
+        return cls(
+            room_id=data[CONF_ROOM_ID],
+            name=data.get(CONF_ROOM_NAME) or data[CONF_ROOM_ID],
+            thermostats=list(thermostats),
+            temperature_sensor=data.get(CONF_TEMPERATURE_SENSOR),
+            opening_sensors=list(data.get(CONF_OPENING_SENSORS) or []),
+            temperature_input=data.get(CONF_TEMPERATURE_INPUT),
+        )
+
+
+@dataclass(slots=True)
+class RoomRuntime:
+    """The runtime state of one room."""
+
+    config: RoomConfig
+    preset_id: str = PRESET_NIGHT
+    target_temperature: float = DEFAULT_PRESET_TEMPERATURE
+    manual_temperature: float | None = None
+
+
+class HeatingManager:
+    """Owns the rooms, the global presets and the remote temperature forwarding."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        rooms: list[RoomConfig],
+        presets: list[Preset],
+        *,
+        store: HeatingStore | None = None,
+    ) -> None:
+        """Initialize the manager."""
+        self.hass = hass
+        self._store = store
+        self.rooms: dict[str, RoomConfig] = {room.room_id: room for room in rooms}
+        self.presets: dict[str, Preset] = {preset.preset_id: preset for preset in presets}
+        self.runtime: dict[str, RoomRuntime] = {}
+        self._listeners: list[callback] = []
+
+    @property
+    def manual_preset(self) -> Preset:
+        """Return the hidden manual preset, creating it on demand."""
+        preset = self.presets.get(PRESET_MANUAL)
+        if preset is None:
+            preset = Preset(PRESET_MANUAL, PRESET_MANUAL, hidden=True)
+            self.presets[PRESET_MANUAL] = preset
+        return preset
+
+    def visible_presets(self) -> list[Preset]:
+        """Return the presets a user can pick."""
+        return [preset for preset in self.presets.values() if not preset.hidden]
+
+    def preset_options(self) -> list[str]:
+        """Return the preset ids offered by the climate entities."""
+        return [preset.preset_id for preset in self.visible_presets()]
+
+    async def async_load_state(self) -> None:
+        """Restore room runtime state from the store."""
+        stored = self._store.runtime if self._store else {}
+        for room_id, config in self.rooms.items():
+            data = stored.get(room_id, {})
+            runtime = RoomRuntime(
+                config=config,
+                preset_id=data.get("preset_id", PRESET_NIGHT),
+                target_temperature=float(
+                    data.get("target_temperature", DEFAULT_PRESET_TEMPERATURE)
+                ),
+                manual_temperature=(
+                    float(data["manual_temperature"])
+                    if data.get("manual_temperature") is not None
+                    else None
+                ),
+            )
+            if runtime.preset_id not in self.presets:
+                runtime.preset_id = PRESET_NIGHT
+            self.runtime[room_id] = runtime
+
+    def async_schedule_save(self) -> None:
+        """Persist the current room runtime state."""
+        if self._store is None:
+            return
+        self._store.runtime = {
+            room_id: {
+                "preset_id": runtime.preset_id,
+                "target_temperature": runtime.target_temperature,
+                "manual_temperature": runtime.manual_temperature,
+            }
+            for room_id, runtime in self.runtime.items()
+        }
+        self._store.async_schedule_save()
+
+    @callback
+    def async_start(self) -> None:
+        """Start watching the temperature sensors of all rooms."""
+        sensors = [
+            room.temperature_sensor
+            for room in self.rooms.values()
+            if room.temperature_sensor
+        ]
+        if sensors:
+            self._listeners.append(
+                async_track_state_change_event(
+                    self.hass, sensors, self._async_sensor_changed
+                )
+            )
+        self.hass.async_create_task(self.async_forward_all_temperatures())
+
+    @callback
+    def async_stop(self) -> None:
+        """Stop watching the sensors."""
+        while self._listeners:
+            self._listeners.pop()()
+
+    @callback
+    def _async_sensor_changed(self, event: Event[EventStateChangedData]) -> None:
+        """Forward a changed sensor value to the thermostats of its rooms."""
+        entity_id = event.data["entity_id"]
+        new_state = event.data.get("new_state")
+        if new_state is None or new_state.state in ("unknown", "unavailable"):
+            return
+        self.hass.async_create_task(self.async_forward_temperatures(entity_id))
+
+    async def async_forward_all_temperatures(self) -> None:
+        """Forward every room sensor to its thermostats."""
+        for entity_id in {
+            room.temperature_sensor
+            for room in self.rooms.values()
+            if room.temperature_sensor
+        }:
+            await self.async_forward_temperatures(entity_id)
+
+    async def async_forward_temperatures(self, sensor_entity_id: str) -> None:
+        """Write the sensor value into the temperature input of its rooms."""
+        state = self.hass.states.get(sensor_entity_id)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return
+        try:
+            value = float(state.state)
+        except (TypeError, ValueError):
+            return
+        for room in self.rooms.values():
+            if room.temperature_sensor != sensor_entity_id or not room.temperature_input:
+                continue
+            await self.async_set_temperature_input(room, value)
+
+    async def async_set_temperature_input(self, room: RoomConfig, value: float) -> None:
+        """Set a room's remote temperature input when the value actually changed."""
+        current = self.hass.states.get(room.temperature_input)
+        if current is not None and current.state not in ("unknown", "unavailable"):
+            try:
+                if round(float(current.state), 2) == round(value, 2):
+                    return
+            except (TypeError, ValueError):
+                pass
+        await self.hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": room.temperature_input, "value": value},
+            blocking=False,
+        )
+
+    async def async_apply_preset(self, room_id: str, preset_id: str) -> None:
+        """Apply a preset to one room and push the target onto its thermostats."""
+        runtime = self.runtime.get(room_id)
+        if runtime is None:
+            return
+        preset = self.presets.get(preset_id)
+        if preset is None:
+            return
+        target = preset.temperature_for(room_id, runtime.target_temperature)
+        if target is None:
+            target = runtime.target_temperature
+        runtime.preset_id = preset_id
+        runtime.target_temperature = round(float(target), 2)
+        self.async_schedule_save()
+        await self.async_push_target(room_id)
+
+    async def async_set_manual_temperature(self, room_id: str, temperature: float) -> None:
+        """Store a user-set temperature in the hidden manual preset."""
+        runtime = self.runtime.get(room_id)
+        if runtime is None:
+            return
+        value = round(float(temperature), 2)
+        runtime.target_temperature = value
+        runtime.manual_temperature = value
+        self.manual_preset.temperatures[room_id] = value
+        self.async_schedule_save()
+
+    async def async_push_target(self, room_id: str) -> None:
+        """Send the room target temperature to every bound thermostat."""
+        runtime = self.runtime.get(room_id)
+        if runtime is None or not runtime.config.thermostats:
+            return
+        await self.hass.services.async_call(
+            CLIMATE_DOMAIN,
+            "set_temperature",
+            {
+                "entity_id": runtime.config.thermostats,
+                "temperature": runtime.target_temperature,
+            },
+            blocking=False,
+        )
+
+    async def async_flush(self) -> None:
+        """Write the store to disk now."""
+        if self._store is not None:
+            self.async_schedule_save()
+            await self._store.async_flush()
+
+    @callback
+    def async_remove_room(self, room_id: str) -> None:
+        """Forget a removed room."""
+        self.rooms.pop(room_id, None)
+        self.runtime.pop(room_id, None)
+        self.manual_preset.temperatures.pop(room_id, None)
+
+    def rooms_using_sensor(self, sensor_entity_id: str) -> Iterable[RoomConfig]:
+        """Return the rooms bound to a sensor."""
+        return [
+            room for room in self.rooms.values() if room.temperature_sensor == sensor_entity_id
+        ]

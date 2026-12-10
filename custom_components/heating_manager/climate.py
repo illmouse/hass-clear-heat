@@ -1,0 +1,184 @@
+"""Climate entities of the Heating Manager integration."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.climate import (
+    ClimateEntity,
+    ClimateEntityFeature,
+    HVACAction,
+    HVACMode,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
+
+from .const import ATTR_PRESET_TEMPERATURES, DOMAIN
+from .manager import HeatingManager, RoomRuntime
+
+SUPPORTED_HVAC_MODES = [HVACMode.OFF, HVACMode.HEAT]
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Set up one climate entity per configured room."""
+    manager: HeatingManager = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities(
+        RoomThermostat(manager, room_id) for room_id in manager.runtime
+    )
+
+
+class RoomThermostat(ClimateEntity):
+    """A room thermostat backed by one or more real TRVs."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_hvac_modes = SUPPORTED_HVAC_MODES
+    _attr_min_temp = 5.0
+    _attr_max_temp = 30.0
+    _attr_target_temperature_step = 0.5
+
+    def __init__(self, manager: HeatingManager, room_id: str) -> None:
+        """Initialize the entity for a room."""
+        self._manager = manager
+        self._room_id = room_id
+        self._attr_unique_id = f"{DOMAIN}_{room_id}"
+        self._attr_name = manager.rooms[room_id].name
+        self._friendly_presets = manager.preset_options()
+        self._attr_preset_modes = self._friendly_presets
+
+    @property
+    def _runtime(self) -> RoomRuntime:
+        return self._manager.runtime[self._room_id]
+
+    @property
+    def supported_features(self) -> ClimateEntityFeature:
+        """Support target temperature and presets."""
+        return ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
+
+    @property
+    def current_temperature(self) -> float | None:
+        """Return the temperature of the bound sensor."""
+        sensor = self._manager.rooms[self._room_id].temperature_sensor
+        if not sensor:
+            return None
+        state = self.hass.states.get(sensor)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        try:
+            return float(state.state)
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def target_temperature(self) -> float | None:
+        """Return the current target temperature."""
+        return self._runtime.target_temperature
+
+    @property
+    def preset_mode(self) -> str | None:
+        """Return the active preset, or None for a manual change."""
+        preset_id = self._runtime.preset_id
+        return preset_id if preset_id in self._friendly_presets else None
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        """Mirror the mode of the bound real thermostat."""
+        thermostat = self._first_thermostat()
+        if thermostat is None:
+            return HVACMode.OFF
+        state = self.hass.states.get(thermostat)
+        if state is None:
+            return HVACMode.OFF
+        if state.state in (HVACMode.OFF, "unknown", "unavailable"):
+            return HVACMode.OFF
+        return HVACMode.HEAT
+
+    @property
+    def hvac_action(self) -> HVACAction | None:
+        """Mirror the action of the bound real thermostat."""
+        thermostat = self._first_thermostat()
+        if thermostat is None:
+            return None
+        state = self.hass.states.get(thermostat)
+        if state is None:
+            return None
+        action = state.attributes.get("hvac_action")
+        return HVACAction(action) if action in HVACAction else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose the bindings and preset targets of the room."""
+        room = self._manager.rooms[self._room_id]
+        return {
+            "thermostats": list(room.thermostats),
+            "temperature_sensor": room.temperature_sensor,
+            "opening_sensors": list(room.opening_sensors),
+            "manual_temperature": self._runtime.manual_temperature,
+            ATTR_PRESET_TEMPERATURES: {
+                preset.preset_id: preset.temperatures.get(self._room_id)
+                for preset in self._manager.presets.values()
+                if self._room_id in preset.temperatures
+            },
+        }
+
+    def _first_thermostat(self) -> str | None:
+        """Return the first bound real thermostat."""
+        thermostats = self._manager.rooms[self._room_id].thermostats
+        return thermostats[0] if thermostats else None
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        """Treat a manual target as the hidden manual preset."""
+        temperature = kwargs.get(ATTR_TEMPERATURE)
+        if temperature is None:
+            return
+        await self._manager.async_set_manual_temperature(self._room_id, float(temperature))
+        await self._manager.async_push_target(self._room_id)
+        self.async_write_ha_state()
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Apply a global preset to this room."""
+        await self._manager.async_apply_preset(self._room_id, preset_mode)
+        self.async_write_ha_state()
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Pass the HVAC mode to every bound thermostat."""
+        thermostats = self._manager.rooms[self._room_id].thermostats
+        if not thermostats:
+            return
+        await self.hass.services.async_call(
+            "climate",
+            "set_hvac_mode",
+            {"entity_id": thermostats, "hvac_mode": hvac_mode},
+            blocking=False,
+        )
+        self.async_write_ha_state()
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to the bound sensors and thermostats."""
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, self._tracked_entities(), self._handle_tracked_change
+            )
+        )
+
+    def _tracked_entities(self) -> list[str]:
+        """Return every entity the entity state depends on."""
+        room = self._manager.rooms[self._room_id]
+        entities = list(room.thermostats) + list(room.opening_sensors)
+        if room.temperature_sensor:
+            entities.append(room.temperature_sensor)
+        return entities
+
+    @callback
+    def _handle_tracked_change(self, _event) -> None:
+        """Refresh the entity when a bound entity changes."""
+        self._attr_preset_modes = self._manager.preset_options()
+        self.async_write_ha_state()
