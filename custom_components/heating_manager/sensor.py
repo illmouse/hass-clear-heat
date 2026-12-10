@@ -59,6 +59,22 @@ class RoomSensor(SensorEntity):
         self.async_on_remove(
             self._manager.async_add_room_listener(self._room_id, self._handle_room_update)
         )
+        tracked = self._tracked_entities()
+        if tracked:
+            self.async_on_remove(
+                async_track_state_change_event(
+                    self.hass, tracked, self._handle_tracked_change
+                )
+            )
+
+    def _tracked_entities(self) -> list[str]:
+        """Return the entities the sensor state is derived from."""
+        return []
+
+    @callback
+    def _handle_tracked_change(self, _event) -> None:
+        """Write the state after a tracked entity changed."""
+        self.async_write_ha_state()
 
     @callback
     def _handle_room_update(self) -> None:
@@ -167,10 +183,24 @@ class ForwardedTemperatureSensor(RoomSensor):
         """Initialize the forwarding diagnostic sensor of a room."""
         super().__init__(manager, room_id, "forwarded_temperature")
 
+    def _tracked_entities(self) -> list[str]:
+        """Follow the temperature input the value is read from."""
+        input_entity = self._manager.rooms[self._room_id].temperature_input
+        return [input_entity] if input_entity else []
+
     @property
     def native_value(self) -> float | None:
-        """Return the last value written into the temperature input."""
-        return self._manager.last_forwarded.get(self._room_id)
+        """Return the value currently held by the temperature input."""
+        input_entity = self._manager.rooms[self._room_id].temperature_input
+        if not input_entity:
+            return None
+        state = self.hass.states.get(input_entity)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        try:
+            return float(state.state)
+        except (TypeError, ValueError):
+            return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
