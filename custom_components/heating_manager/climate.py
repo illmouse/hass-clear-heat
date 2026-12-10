@@ -102,10 +102,15 @@ class RoomThermostat(ClimateEntity):
 
     @property
     def preset_mode(self) -> str | None:
-        """Return the active preset, including the manual change."""
+        """Return the active user preset, if any.
+
+        The hidden manual preset is not offered in the preset picker, so a
+        room running on its own temperature has no preset: reporting the
+        manual id would show a selection that does not exist.
+        """
         preset_id = self._runtime.preset_id
         if preset_id == PRESET_MANUAL:
-            return preset_id
+            return None
         # The entity offers preset names, so a renamed preset stays selected.
         preset = self._manager.presets.get(preset_id)
         if preset is not None and preset.name in self._attr_preset_modes:
