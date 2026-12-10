@@ -296,7 +296,10 @@ class HeatingManager:
         preset = self.presets.get(preset_id)
         if preset is None:
             return
-        await self.async_set_room_target(room_id, preset, runtime.target_temperature)
+        # The current target only serves a preset without a value for the room.
+        await self.async_set_room_target(
+            room_id, preset, runtime.target_temperature, room_id
+        )
 
     async def async_apply_preset_to_all(self, preset_id: str) -> None:
         """Apply a preset to every room."""
@@ -304,13 +307,23 @@ class HeatingManager:
             await self.async_apply_preset(room_id, preset_id)
 
     async def async_set_room_target(
-        self, room_id: str, preset: Preset, fallback: float
+        self,
+        room_id: str,
+        preset: Preset,
+        fallback: float,
+        preset_room_id: str | None = None,
     ) -> None:
-        """Store the target of a preset for one room and push it to the thermostats."""
+        """Store the target of a preset for one room and push it to the thermostats.
+
+        ``preset_room_id`` is the room key inside the preset; it defaults to the
+        room whose runtime state is changed.
+        """
         runtime = self.runtime.get(room_id)
         if runtime is None:
             return
-        target = preset.temperature_for(room_id, fallback)
+        target = preset.temperature_for(
+            room_id if preset_room_id is None else preset_room_id, fallback
+        )
         runtime.preset_id = preset.preset_id
         runtime.target_temperature = round(float(target), 2)
         self.async_schedule_save()
@@ -331,13 +344,17 @@ class HeatingManager:
         self.async_notify_listeners([room_id])
 
     async def async_clear_preset(self, room_id: str) -> None:
-        """Leave the presets of a room, keeping its current target temperature."""
+        """Leave the presets of a room and restore its manually set temperature."""
         runtime = self.runtime.get(room_id)
         if runtime is None:
             return
         runtime.preset_id = PRESET_NONE
+        # Without a manual value yet the room keeps the target it has now.
+        if runtime.manual_temperature is not None:
+            runtime.target_temperature = runtime.manual_temperature
         self.async_schedule_save()
         self.async_notify_listeners([room_id])
+        await self.async_push_target(room_id)
 
     async def async_push_target(self, room_id: str) -> None:
         """Send the room target temperature to every bound thermostat."""
