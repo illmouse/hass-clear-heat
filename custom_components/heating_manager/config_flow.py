@@ -176,8 +176,17 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
         index = self._room_index(rooms, self._selected_room_id)
         if index is None:
             return self.async_abort(reason="room_not_found")
-        # Markers carry no defaults, so the current bindings are shown in the
-        # step description instead of being offered as field defaults.
+        # The form starts from the stored bindings, so a wrong value can be
+        # corrected instead of being retyped. Markers carry no defaults, so the
+        # same bindings are repeated in the step description.
+        field_defaults = {
+            CONF_ROOM_NAME: rooms[index].get(CONF_ROOM_NAME),
+            CONF_THERMOSTATS: list(rooms[index].get(CONF_THERMOSTATS) or []),
+            CONF_TEMPERATURE_SENSOR: rooms[index].get(CONF_TEMPERATURE_SENSOR),
+            CONF_OPENING_SENSORS: list(rooms[index].get(CONF_OPENING_SENSORS) or []),
+            CONF_TEMPERATURE_INPUT: rooms[index].get(CONF_TEMPERATURE_INPUT),
+        }
+        field_defaults.update(_scalar_defaults(user_input or {}))
         placeholders = {
             "current_thermostats": ", ".join(
                 rooms[index].get(CONF_THERMOSTATS) or []
@@ -197,7 +206,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
             if not updated[CONF_THERMOSTATS]:
                 return self.async_show_form(
                     step_id="edit_room_settings",
-                    data_schema=_room_schema(user_input),
+                    data_schema=_room_schema(field_defaults),
                     errors={"base": "no_thermostats"},
                     description_placeholders=placeholders,
                 )
@@ -207,7 +216,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
             return self.async_create_entry(title="", data=self.config_entry.options)
         return self.async_show_form(
             step_id="edit_room_settings",
-            data_schema=_room_schema(dict(rooms[index])),
+            data_schema=_room_schema(field_defaults),
             description_placeholders=placeholders,
         )
 
