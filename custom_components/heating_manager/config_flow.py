@@ -21,6 +21,7 @@ from .const import (
     CONF_ROOMS,
     CONF_ROOM_ID,
     CONF_ROOM_NAME,
+    CONF_TARGET_TEMPERATURE,
     CONF_TEMPERATURE_SENSOR,
     CONF_THERMOSTATS,
     CONF_TEMPERATURE_INPUT,
@@ -29,16 +30,22 @@ from .const import (
     NAME,
     PRESET_MANUAL,
     PRESET_NIGHT,
+    PRESET_NONE,
 )
 from .models import Preset
 
 CONF_GLOBAL_PRESET = "global_preset"
+CONF_PRESET_MODE = "preset_mode"
 CONF_SELECTED_ROOM = "room"
+CONF_SELECTED_PRESET = "preset"
 MENU_ROOM = "room"
 MENU_EDIT_ROOM = "edit_room"
 MENU_DELETE_ROOM = "delete_room"
 MENU_PRESET = "preset"
+MENU_EDIT_PRESET = "edit_preset"
 MENU_APPLY_PRESET = "apply_preset"
+CONF_PRESET_OPTIONS = "preset_options"
+CONF_DELETE_PRESET = "delete_preset"
 
 
 def _room_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
@@ -46,39 +53,67 @@ def _room_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
 
     Only values that exist are passed as defaults: ``Undefined`` inside a
     schema default cannot be serialized and breaks the form with
-    ``Unable to serialize to JSON``.
+    ``Unable to serialize to JSON``. An optional binding without a stored
+    value therefore keeps no default at all.
     """
     defaults = defaults or {}
-    return vol.Schema(
-        {
-            vol.Required(CONF_ROOM_NAME): selector.TextSelector(),
-            vol.Required(
-                CONF_THERMOSTATS, default=defaults.get(CONF_THERMOSTATS, [])
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="climate", multiple=True)
-            ),
-            vol.Required(CONF_TEMPERATURE_SENSOR): selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    domain="sensor", device_class="temperature"
-                )
-            ),
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_ROOM_NAME, default=defaults.get(CONF_ROOM_NAME) or ""
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_THERMOSTATS, default=defaults.get(CONF_THERMOSTATS, [])
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="climate", multiple=True)
+        ),
+        vol.Required(
+            CONF_TEMPERATURE_SENSOR,
+            default=defaults.get(CONF_TEMPERATURE_SENSOR) or vol.UNDEFINED,
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+        ),
+        vol.Optional(
+            CONF_OPENING_SENSORS,
+            default=defaults.get(CONF_OPENING_SENSORS, []),
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="binary_sensor",
+                device_class=["door", "window", "opening"],
+                multiple=True,
+            )
+        ),
+        vol.Optional(
+            CONF_TEMPERATURE_INPUT,
+            default=defaults.get(CONF_TEMPERATURE_INPUT) or vol.UNDEFINED,
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="number", device_class="temperature")
+        ),
+    }
+    if CONF_TARGET_TEMPERATURE in defaults:
+        fields[
             vol.Optional(
-                CONF_OPENING_SENSORS,
-                default=defaults.get(CONF_OPENING_SENSORS, []),
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    domain="binary_sensor",
-                    device_class=["door", "window", "opening"],
-                    multiple=True,
-                )
-            ),
-            vol.Optional(CONF_TEMPERATURE_INPUT): selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    domain="number", device_class="temperature"
-                )
-            ),
-        }
-    )
+                CONF_TARGET_TEMPERATURE,
+                default=defaults.get(
+                    CONF_TARGET_TEMPERATURE, DEFAULT_PRESET_TEMPERATURE
+                ),
+            )
+        ] = selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=5.0, max=30.0, step=0.5, unit_of_measurement="°C"
+            )
+        )
+    if CONF_PRESET_MODE in defaults:
+        fields[
+            vol.Optional(
+                CONF_PRESET_MODE, default=defaults.get(CONF_PRESET_MODE)
+            )
+        ] = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=defaults.get(CONF_PRESET_OPTIONS, []),
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        )
+    return vol.Schema(fields)
 
 
 def _slug(value: str) -> str:
@@ -96,6 +131,34 @@ def _scalar_defaults(
         if value is not None and isinstance(value, str | int | float)
         and value is not sentinel
     }
+
+
+def _room_form_defaults(
+    stored_room: dict[str, Any], user_input: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the form defaults of a room after a rejected submit.
+
+    The bindings come from the stored room, so a section that the submitted
+    input did not carry, such as the opening sensors, is not lost from the
+    form.
+    """
+    defaults = {
+        CONF_ROOM_NAME: stored_room.get(CONF_ROOM_NAME),
+        CONF_THERMOSTATS: list(stored_room.get(CONF_THERMOSTATS) or []),
+        CONF_TEMPERATURE_SENSOR: stored_room.get(CONF_TEMPERATURE_SENSOR),
+        CONF_OPENING_SENSORS: list(stored_room.get(CONF_OPENING_SENSORS) or []),
+        CONF_TEMPERATURE_INPUT: stored_room.get(CONF_TEMPERATURE_INPUT),
+    }
+    for key in (
+        CONF_THERMOSTATS,
+        CONF_OPENING_SENSORS,
+        CONF_TARGET_TEMPERATURE,
+        CONF_PRESET_MODE,
+        CONF_PRESET_OPTIONS,
+    ):
+        if key in user_input and user_input[key] is not None:
+            defaults[key] = user_input[key]
+    return defaults
 
 
 class HeatingManagerConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -136,6 +199,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
                 MENU_EDIT_ROOM,
                 MENU_DELETE_ROOM,
                 MENU_PRESET,
+                MENU_EDIT_PRESET,
                 MENU_APPLY_PRESET,
             ],
         )
@@ -171,54 +235,174 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
     async def async_step_edit_room_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Change the name and the bindings of the selected room."""
+        """Change every setting of the selected room.
+
+        The form carries the bindings stored in the config entry and the
+        target temperature and preset the room currently follows, so the
+        whole room is edited in one place.
+        """
         rooms = self._rooms()
         index = self._room_index(rooms, self._selected_room_id)
         if index is None:
             return self.async_abort(reason="room_not_found")
+        room_id = rooms[index][CONF_ROOM_ID]
         # The form starts from the stored bindings, so a wrong value can be
         # corrected instead of being retyped. Markers carry no defaults, so the
-        # same bindings are repeated in the step description.
+        # same settings are repeated in the step description.
         field_defaults = {
             CONF_ROOM_NAME: rooms[index].get(CONF_ROOM_NAME),
             CONF_THERMOSTATS: list(rooms[index].get(CONF_THERMOSTATS) or []),
             CONF_TEMPERATURE_SENSOR: rooms[index].get(CONF_TEMPERATURE_SENSOR),
             CONF_OPENING_SENSORS: list(rooms[index].get(CONF_OPENING_SENSORS) or []),
             CONF_TEMPERATURE_INPUT: rooms[index].get(CONF_TEMPERATURE_INPUT),
+            CONF_TARGET_TEMPERATURE: self._room_target(room_id),
+            CONF_PRESET_MODE: self._room_preset(room_id),
+            CONF_PRESET_OPTIONS: self._preset_picker_options(),
         }
         field_defaults.update(_scalar_defaults(user_input or {}))
-        placeholders = {
-            "current_thermostats": ", ".join(
-                rooms[index].get(CONF_THERMOSTATS) or []
-            )
-            or "-",
-            "current_temperature_sensor": rooms[index].get(CONF_TEMPERATURE_SENSOR)
-            or "-",
-            "current_temperature_input": rooms[index].get(CONF_TEMPERATURE_INPUT)
-            or "-",
-        }
         if user_input is not None:
-            updated = _scalar_defaults(dict(user_input))
-            updated[CONF_THERMOSTATS] = list(user_input.get(CONF_THERMOSTATS) or [])
-            updated[CONF_OPENING_SENSORS] = list(
-                user_input.get(CONF_OPENING_SENSORS) or []
-            )
-            if not updated[CONF_THERMOSTATS]:
-                return self.async_show_form(
-                    step_id="edit_room_settings",
-                    data_schema=_room_schema(field_defaults),
-                    errors={"base": "no_thermostats"},
-                    description_placeholders=placeholders,
-                )
-            updated[CONF_ROOM_ID] = rooms[index][CONF_ROOM_ID]
-            rooms[index] = updated
-            self._async_store_rooms(rooms)
-            return self.async_create_entry(title="", data=self.config_entry.options)
+            return await self._async_save_room(rooms, index, room_id, user_input)
         return self.async_show_form(
             step_id="edit_room_settings",
             data_schema=_room_schema(field_defaults),
-            description_placeholders=placeholders,
+            description_placeholders=self._room_placeholders(room_id),
         )
+
+    async def _async_save_room(
+        self,
+        rooms: list[dict[str, Any]],
+        index: int,
+        room_id: str,
+        user_input: dict[str, Any],
+    ) -> ConfigFlowResult:
+        """Store the edited room and apply its target temperature and preset."""
+        updated = _scalar_defaults(dict(user_input))
+        updated[CONF_THERMOSTATS] = list(user_input.get(CONF_THERMOSTATS) or [])
+        updated[CONF_OPENING_SENSORS] = list(
+            user_input.get(CONF_OPENING_SENSORS) or []
+        )
+        if not updated[CONF_THERMOSTATS]:
+            return self.async_show_form(
+                step_id="edit_room_settings",
+                data_schema=_room_schema(_room_form_defaults(rooms[index], user_input)),
+                errors={"base": "no_thermostats"},
+                description_placeholders=self._room_placeholders(room_id),
+            )
+        updated[CONF_ROOM_ID] = room_id
+        rooms[index] = updated
+        await self._async_apply_room_runtime(
+            room_id,
+            user_input.get(CONF_PRESET_MODE),
+            user_input.get(CONF_TARGET_TEMPERATURE),
+        )
+        self._async_store_rooms(rooms)
+        return self.async_create_entry(title="", data=self.config_entry.options)
+
+    async def _async_apply_room_runtime(
+        self,
+        room_id: str,
+        preset_mode: str | None,
+        target_temperature: Any,
+    ) -> None:
+        """Apply the preset and the target picked in the room form.
+
+        The chosen preset decides the target, so a preset switch without a
+        temperature change is enough to move the room. ``manual`` keeps the
+        temperature entered in the form.
+        """
+        manager = self._manager()
+        if manager is None:
+            return
+        if preset_mode == PRESET_MANUAL:
+            if _is_number(target_temperature):
+                await manager.async_set_manual_temperature(
+                    room_id, float(target_temperature)
+                )
+                await manager.async_push_target(room_id)
+            return
+        if preset_mode == PRESET_NONE:
+            if _is_number(target_temperature):
+                await manager.async_set_manual_temperature(
+                    room_id, float(target_temperature)
+                )
+            await manager.async_clear_preset(room_id)
+            return
+        if preset_mode is not None and preset_mode in manager.presets:
+            await manager.async_apply_preset(room_id, preset_mode)
+        elif _is_number(target_temperature):
+            await manager.async_set_manual_temperature(
+                room_id, float(target_temperature)
+            )
+            await manager.async_push_target(room_id)
+
+    def _room_target(self, room_id: str) -> float:
+        """Return the target temperature the room currently follows."""
+        manager = self._manager()
+        runtime = None if manager is None else manager.runtime.get(room_id)
+        if runtime is None:
+            return DEFAULT_PRESET_TEMPERATURE
+        return runtime.target_temperature
+
+    def _room_preset(self, room_id: str) -> str:
+        """Return the preset a room currently follows, as offered by the picker."""
+        manager = self._manager()
+        runtime = None if manager is None else manager.runtime.get(room_id)
+        preset_id = None if runtime is None else runtime.preset_id
+        if preset_id in (PRESET_MANUAL, PRESET_NONE):
+            return str(preset_id)
+        if manager is not None and preset_id in manager.presets:
+            return preset_id
+        return PRESET_NONE
+
+    def _preset_picker_options(self) -> list[selector.SelectOptionDict]:
+        """Return the preset choices of the room form."""
+        options = [
+            selector.SelectOptionDict(
+                value=preset.preset_id, label=preset.name
+            )
+            for preset in self._stored_presets().values()
+            if not preset.hidden
+        ]
+        options.append(
+            selector.SelectOptionDict(
+                value=PRESET_MANUAL, label="manual (current temperature)"
+            )
+        )
+        options.append(
+            selector.SelectOptionDict(value=PRESET_NONE, label="none (leave presets)")
+        )
+        return options
+
+    def _room_placeholders(self, room_id: str) -> dict[str, str]:
+        """Return the current settings shown in the room form description."""
+        manager = self._manager()
+        runtime = None if manager is None else manager.runtime.get(room_id)
+        room = None if manager is None else manager.rooms.get(room_id)
+        sensor = None if room is None else room.temperature_sensor
+        temperature = None
+        if sensor is not None:
+            state = self.hass.states.get(sensor)
+            if state is not None and state.state not in ("unknown", "unavailable"):
+                temperature = state.state
+        return {
+            "current_thermostats": ", ".join(room.thermostats) if room else "-",
+            "current_temperature_sensor": sensor or "-",
+            "current_temperature_input": (
+                room.temperature_input if room and room.temperature_input else "-"
+            ),
+            "current_opening_sensors": (
+                ", ".join(room.opening_sensors)
+                if room and room.opening_sensors
+                else "-"
+            ),
+            "current_target": (
+                f"{runtime.target_temperature:g}" if runtime else "-"
+            ),
+            "current_preset": (
+                runtime.preset_id if runtime and runtime.preset_id else "-"
+            ),
+            "current_temperature": temperature or "-",
+        }
 
     async def async_step_delete_room(
         self, user_input: dict[str, Any] | None = None
@@ -260,6 +444,161 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
             step_id=MENU_PRESET,
             data_schema=self._preset_schema(_scalar_defaults(user_input or {})),
         )
+
+    async def async_step_edit_preset(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a preset to edit."""
+        if not self._editable_presets():
+            return self.async_abort(reason="no_presets")
+        if user_input is not None:
+            self._selected_preset_id = user_input[CONF_SELECTED_PRESET]
+            return await self.async_step_edit_preset_settings()
+        return self.async_show_form(
+            step_id=MENU_EDIT_PRESET, data_schema=self._preset_picker_schema()
+        )
+
+    async def async_step_edit_preset_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the name and the per-room temperatures of a preset.
+
+        The temperatures are the values the preset carries for each room, so
+        the form shows what the rooms receive when the preset is applied.
+        """
+        presets = self._stored_presets()
+        preset = presets.get(self._selected_preset_id)
+        if preset is None:
+            return self.async_abort(reason="preset_not_found")
+        if user_input is not None:
+            return await self._async_save_preset(preset, user_input)
+        defaults = {
+            "name": preset.name,
+            CONF_DELETE_PRESET: False,
+            **{
+                room[CONF_ROOM_ID]: preset.temperatures.get(
+                    room[CONF_ROOM_ID], DEFAULT_PRESET_TEMPERATURE
+                )
+                for room in self._rooms()
+            },
+        }
+        return self.async_show_form(
+            step_id="edit_preset_settings",
+            data_schema=self._edit_preset_schema(defaults),
+            description_placeholders={
+                "preset_name": preset.name,
+                "preset_rooms": ", ".join(
+                    f"{self._room_name(room_id)} {value:g}"
+                    for room_id, value in preset.temperatures.items()
+                )
+                or "-",
+            },
+        )
+
+    async def _async_save_preset(
+        self, preset: Preset, user_input: dict[str, Any]
+    ) -> ConfigFlowResult:
+        """Store the edited preset, or remove it, and update the rooms using it."""
+        manager = self._manager()
+        if manager is None:
+            return self.async_abort(reason="not_loaded")
+        presets = self._stored_presets()
+        if user_input.get(CONF_DELETE_PRESET):
+            return await self._async_delete_preset(preset)
+        preset_name = str(user_input.get("name") or preset.name).strip()
+        preset.name = preset_name or preset.name
+        preset.temperatures = {
+            room[CONF_ROOM_ID]: float(user_input[room[CONF_ROOM_ID]])
+            for room in self._rooms()
+            if _is_number(user_input.get(room[CONF_ROOM_ID]))
+        }
+        presets[preset.preset_id] = preset
+        await self._async_save_presets(presets)
+        await self._async_refresh_rooms_on_preset(preset.preset_id)
+        return self.async_create_entry(title="", data=self.config_entry.options)
+
+    async def _async_delete_preset(self, preset: Preset) -> ConfigFlowResult:
+        """Remove a preset and move the rooms using it out of the presets."""
+        manager = self._manager()
+        if manager is None:
+            return self.async_abort(reason="not_loaded")
+        rooms_using = [
+            room_id
+            for room_id, runtime in manager.runtime.items()
+            if runtime.preset_id == preset.preset_id
+        ]
+        for room_id in rooms_using:
+            await manager.async_clear_preset(room_id)
+        presets = {
+            preset_id: stored
+            for preset_id, stored in self._stored_presets().items()
+            if preset_id != preset.preset_id
+        }
+        await self._async_save_presets(presets)
+        return self.async_create_entry(title="", data=self.config_entry.options)
+
+    async def _async_refresh_rooms_on_preset(self, preset_id: str) -> None:
+        """Push the new temperatures to the rooms that follow the preset."""
+        manager = self._manager()
+        if manager is None:
+            return
+        for room_id, runtime in list(manager.runtime.items()):
+            if runtime.preset_id == preset_id:
+                await manager.async_apply_preset(room_id, preset_id)
+
+    def _editable_presets(self) -> list[Preset]:
+        """Return the presets a user can rename or change."""
+        return [
+            preset
+            for preset in self._stored_presets().values()
+            if not preset.hidden
+        ]
+
+    def _preset_picker_schema(self) -> vol.Schema:
+        """Return the schema that picks one of the stored presets."""
+        return vol.Schema(
+            {
+                vol.Required(CONF_SELECTED_PRESET): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=preset.preset_id, label=preset.name
+                            )
+                            for preset in self._editable_presets()
+                        ]
+                    )
+                )
+            }
+        )
+
+    def _edit_preset_schema(self, defaults: dict[str, Any]) -> vol.Schema:
+        """Return the schema that edits a preset and its temperatures."""
+        fields: dict[Any, Any] = {
+            vol.Required("name", default=defaults["name"]): selector.TextSelector(),
+        }
+        for room in self._rooms():
+            room_id = room[CONF_ROOM_ID]
+            fields[
+                vol.Optional(
+                    room_id,
+                    default=defaults.get(room_id, DEFAULT_PRESET_TEMPERATURE),
+                )
+            ] = selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=5.0, max=30.0, step=0.5, unit_of_measurement="°C"
+                )
+            )
+        fields[vol.Optional(CONF_DELETE_PRESET, default=False)] = (
+            selector.BooleanSelector()
+        )
+        return vol.Schema(fields)
+
+    def _room_name(self, room_id: str) -> str:
+        """Return the configured name of a room."""
+        for room in self._rooms():
+            if room[CONF_ROOM_ID] == room_id:
+                return room.get(CONF_ROOM_NAME) or room_id
+        return room_id
 
     async def async_step_apply_preset(
         self, user_input: dict[str, Any] | None = None
@@ -338,10 +677,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
         manager = self._manager()
         if manager is None:
             return
-        manager.presets = presets
-        manager.async_schedule_save()
-        await manager.async_flush()
-        manager.async_notify_listeners()
+        await manager.async_set_presets(presets)
 
     def _preset_schema(self, defaults: dict[str, Any]) -> vol.Schema:
         """Return the schema for a new preset across all rooms."""

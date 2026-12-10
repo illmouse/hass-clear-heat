@@ -32,7 +32,8 @@
           "edit_room": "Edit a room",
           "delete_room": "Delete a room",
           "preset": "Add a preset",
-          "apply_preset": "Apply a preset to all rooms"
+          "apply_preset": "Apply a preset to all rooms",
+          "edit_preset": "Edit a preset"
         }
       },
       "room": {
@@ -54,16 +55,20 @@
       },
       "edit_room_settings": {
         "title": "Room settings",
-        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors or the remote temperature input of the room. Current bindings: thermostats {current_thermostats}, temperature sensor {current_temperature_sensor}, remote temperature input {current_temperature_input}.",
+        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors, the remote temperature input, the target temperature or the preset of the room. Current settings: preset {current_preset}, target temperature {current_target} °C, room temperature {current_temperature} °C, thermostats {current_thermostats}, temperature sensor {current_temperature_sensor}, remote temperature input {current_temperature_input}, opening sensors {current_opening_sensors}.",
         "data": {
           "name": "Room name",
           "thermostats": "Real thermostats",
           "temperature_sensor": "Room temperature sensor",
           "opening_sensors": "Opening sensors (doors and windows)",
-          "temperature_input": "Remote temperature input of the real thermostat"
+          "temperature_input": "Remote temperature input of the real thermostat",
+          "target_temperature": "Target temperature",
+          "preset_mode": "Preset"
         },
         "data_description": {
-          "temperature_input": "Leave empty to stop forwarding the room temperature."
+          "temperature_input": "Leave empty to stop forwarding the room temperature.",
+          "target_temperature": "Target the room follows when the preset is 'manual'.",
+          "preset_mode": "Picking a preset overrides the target temperature with the value of that preset."
         }
       },
       "delete_room": {
@@ -86,6 +91,32 @@
         "data": {
           "global_preset": "Preset"
         }
+      },
+      "edit_preset": {
+        "title": "Edit a preset",
+        "description": "Pick the preset whose name or per-room temperature you want to change.",
+        "data": {
+          "preset": "Preset"
+        }
+      },
+      "edit_preset_settings": {
+        "title": "Preset settings",
+        "description": "Change the name and the target temperature this preset sets for every room. Rooms that follow the preset get the new temperature right away. Current values: {preset_rooms}.",
+        "data": {
+          "name": "Preset name",
+          "delete_preset": "Delete this preset",
+          "kabinet": "Кабинет",
+          "spalnia": "Спальня",
+          "gostinaia": "Гостиная",
+          "vannaia": "Ванная",
+          "tualet": "Туалет",
+          "prikhozhaia": "Прихожая",
+          "gostevaia": "Гостевая",
+          "synarnik": "Сынарник"
+        },
+        "data_description": {
+          "delete_preset": "The preset is removed and rooms that followed it leave the presets."
+        }
       }
     },
     "error": {
@@ -93,7 +124,10 @@
     },
     "abort": {
       "no_rooms": "There are no rooms to edit.",
-      "room_not_found": "The selected room does not exist any more."
+      "room_not_found": "The selected room does not exist any more.",
+      "no_presets": "There are no presets to edit.",
+      "preset_not_found": "The selected preset does not exist any more.",
+      "not_loaded": "The integration is not set up, so the change cannot be applied."
     }
   }
 }

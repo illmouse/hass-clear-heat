@@ -21,7 +21,6 @@ from .const import (
     CONF_TEMPERATURE_INPUT,
     DEFAULT_PRESET_TEMPERATURE,
     PRESET_MANUAL,
-    PRESET_NIGHT,
     PRESET_NONE,
 )
 from .models import Preset
@@ -75,7 +74,7 @@ class RoomRuntime:
     """The runtime state of one room."""
 
     config: RoomConfig
-    preset_id: str = PRESET_NIGHT
+    preset_id: str = PRESET_MANUAL
     target_temperature: float = DEFAULT_PRESET_TEMPERATURE
     manual_temperature: float | None = None
 
@@ -120,13 +119,22 @@ class HeatingManager:
 
     def preset_options(self) -> list[str]:
         """Return the preset ids offered by the climate entities."""
-        return [preset.preset_id for preset in self.visible_presets()]
+        return [preset.name for preset in self.visible_presets()]
+
+    def preset_id_by_name(self, name: str) -> str | None:
+        """Return the id of the visible preset that carries a name."""
+        for preset in self.visible_presets():
+            if preset.name == name:
+                return preset.preset_id
+        return None
 
     def default_preset(self) -> Preset:
-        """Return the preset used for rooms that have no target yet."""
-        if PRESET_NIGHT not in self.presets:
-            self.presets[PRESET_NIGHT] = Preset(PRESET_NIGHT, PRESET_NIGHT)
-        return self.presets[PRESET_NIGHT]
+        """Return the preset used for rooms that have no target yet.
+
+        It is the hidden manual preset: a room never starts on one of the
+        user presets, those are switched deliberately.
+        """
+        return self.manual_preset
 
     def async_add_listener(self, listener: callback) -> callback:
         """Register a callback notified about preset and runtime changes."""
@@ -179,11 +187,10 @@ class HeatingManager:
             stored_target = data.get("target_temperature")
             runtime = RoomRuntime(
                 config=config,
-                preset_id=data.get("preset_id", PRESET_NIGHT),
+                preset_id=data.get("preset_id", PRESET_MANUAL),
                 target_temperature=float(
                     stored_target
                     if stored_target is not None
-                    else configured_target if configured_target is not None
                     else self.manual_preset.temperature_for(
                         room_id, DEFAULT_PRESET_TEMPERATURE
                     )
@@ -195,7 +202,7 @@ class HeatingManager:
                 ),
             )
             if runtime.preset_id not in self.presets:
-                runtime.preset_id = PRESET_NIGHT
+                runtime.preset_id = PRESET_MANUAL
             self.runtime[room_id] = runtime
 
     def async_schedule_save(self) -> None:
@@ -293,7 +300,9 @@ class HeatingManager:
         runtime = self.runtime.get(room_id)
         if runtime is None:
             return
-        preset = self.presets.get(preset_id)
+        preset = self.presets.get(preset_id) or self.presets.get(
+            self.preset_id_by_name(preset_id) or ""
+        )
         if preset is None:
             return
         # The current target only serves a preset without a value for the room.
@@ -376,6 +385,20 @@ class HeatingManager:
         if self._store is not None:
             self.async_schedule_save()
             await self._store.async_flush()
+
+    async def async_set_presets(self, presets: dict[str, Preset]) -> None:
+        """Replace the global presets and write them to disk.
+
+        The store holds its own reference to the preset dict created during
+        setup, so it is updated together with the manager to keep later saves
+        consistent with the presets being served.
+        """
+        self.presets = presets
+        if self._store is not None:
+            self._store.presets = presets
+        self.async_schedule_save()
+        await self.async_flush()
+        self.async_notify_listeners()
 
     @callback
     def async_remove_room(self, room_id: str) -> None:

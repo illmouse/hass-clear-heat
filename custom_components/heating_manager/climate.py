@@ -17,7 +17,18 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import ATTR_PRESET_TEMPERATURES, DOMAIN, PRESET_MANUAL, PRESET_NONE
+from .const import (
+    ATTR_OPENING_SENSORS,
+    ATTR_PRESET,
+    ATTR_PRESET_TEMPERATURES,
+    ATTR_TARGET_TEMPERATURE,
+    ATTR_TEMPERATURE_INPUT,
+    ATTR_TEMPERATURE_SENSOR,
+    ATTR_THERMOSTATS,
+    DOMAIN,
+    PRESET_MANUAL,
+    PRESET_NONE,
+)
 from .manager import HeatingManager, RoomRuntime
 
 SUPPORTED_HVAC_MODES = [HVACMode.OFF, HVACMode.HEAT]
@@ -93,8 +104,12 @@ class RoomThermostat(ClimateEntity):
     def preset_mode(self) -> str | None:
         """Return the active preset, including the manual change."""
         preset_id = self._runtime.preset_id
-        if preset_id in self._attr_preset_modes or preset_id == PRESET_MANUAL:
+        if preset_id == PRESET_MANUAL:
             return preset_id
+        # The entity offers preset names, so a renamed preset stays selected.
+        preset = self._manager.presets.get(preset_id)
+        if preset is not None and preset.name in self._attr_preset_modes:
+            return preset.name
         return None
 
     @property
@@ -124,12 +139,19 @@ class RoomThermostat(ClimateEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose the bindings and preset targets of the room."""
+        """Expose the settings the room runs with.
+
+        The bindings, the active preset and the target temperature are what
+        the room form edits, so they are readable on the entity itself.
+        """
         room = self._manager.rooms[self._room_id]
         return {
-            "thermostats": list(room.thermostats),
-            "temperature_sensor": room.temperature_sensor,
-            "opening_sensors": list(room.opening_sensors),
+            ATTR_PRESET: self.preset_mode,
+            ATTR_TARGET_TEMPERATURE: self._runtime.target_temperature,
+            ATTR_THERMOSTATS: list(room.thermostats),
+            ATTR_TEMPERATURE_SENSOR: room.temperature_sensor,
+            ATTR_TEMPERATURE_INPUT: room.temperature_input,
+            ATTR_OPENING_SENSORS: list(room.opening_sensors),
             "manual_temperature": self._runtime.manual_temperature,
             ATTR_PRESET_TEMPERATURES: {
                 preset.preset_id: preset.temperatures.get(self._room_id)
@@ -154,9 +176,10 @@ class RoomThermostat(ClimateEntity):
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Apply a global preset to this room, or leave the presets."""
-        if preset_mode == PRESET_NONE:
+        if preset_mode in (PRESET_NONE, PRESET_MANUAL):
             await self._manager.async_clear_preset(self._room_id)
         else:
+            # The entity offers preset names; the manager resolves the id.
             await self._manager.async_apply_preset(self._room_id, preset_mode)
         self.async_write_ha_state()
 
