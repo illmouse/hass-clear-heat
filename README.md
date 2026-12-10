@@ -29,6 +29,8 @@ custom_components/heating_manager/
 
 Copy `custom_components/heating_manager` into `/config/custom_components/` and restart Home Assistant, then add the integration in Settings -> Devices & services. The procedure used for the home instance (SSH through the Advanced SSH & Web Terminal add-on, `tar` + `scp`, backup of the previous copy) is written down in the Trilium runbook "Runbook: доставка custom integration в Home Assistant".
 
+The temperature input of a room must be the remote temperature input of the TRV (a `number` entity with `device_class: temperature`, e.g. `number.termostat_kabinet_external_temperature_input`), not the temperature calibration of a sensor.
+
 ## Status
 
 Version 0.1.3, MVP. Delivered to the home Home Assistant instance; one room (`climate.kabinet`) is configured.
