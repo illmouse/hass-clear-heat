@@ -112,7 +112,7 @@ class RoomTemperatureSensor(RoomSensor):
 class TargetTemperatureSensor(RoomSensor):
     """The target temperature the room currently follows."""
 
-    _attr_name = "Уставка"
+    _attr_name = "Заданная температура"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT

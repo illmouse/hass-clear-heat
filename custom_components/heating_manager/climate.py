@@ -40,7 +40,7 @@ class RoomThermostat(ClimateEntity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = SUPPORTED_HVAC_MODES
     _attr_min_temp = 5.0
     _attr_max_temp = 30.0
@@ -66,7 +66,7 @@ class RoomThermostat(ClimateEntity):
         return ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the temperature of the bound sensor."""
         sensor = self._manager.rooms[self._room_id].temperature_sensor
         if not sensor:
@@ -80,7 +80,7 @@ class RoomThermostat(ClimateEntity):
             return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the current target temperature."""
         return self._runtime.target_temperature
 
