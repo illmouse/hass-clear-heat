@@ -29,7 +29,8 @@
         "title": "Heating Manager options",
         "menu_options": {
           "room": "Add a room",
-          "preset": "Add a preset"
+          "preset": "Add a preset",
+          "apply_preset": "Apply a preset to all rooms"
         }
       },
       "room": {
@@ -47,6 +48,13 @@
         "description": "Presets are global: one target temperature per room. The hidden `manual` preset records user changes.",
         "data": {
           "name": "Preset name"
+        }
+      },
+      "apply_preset": {
+        "title": "Apply a preset to all rooms",
+        "description": "Set the target temperature of every room to the value of the chosen preset and send it to the real thermostats.",
+        "data": {
+          "global_preset": "Preset"
         }
       }
     }

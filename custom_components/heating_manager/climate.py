@@ -30,7 +30,7 @@ async def async_setup_entry(
     """Set up one climate entity per configured room."""
     manager: HeatingManager = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
-        RoomThermostat(manager, room_id) for room_id in manager.runtime
+        RoomThermostat(manager, room_id) for room_id in manager.rooms
     )
 
 
@@ -51,8 +51,7 @@ class RoomThermostat(ClimateEntity):
         self._room_id = room_id
         self._attr_unique_id = f"{DOMAIN}_{room_id}"
         self._attr_name = manager.rooms[room_id].name
-        self._friendly_presets = manager.preset_options()
-        self._attr_preset_modes = self._friendly_presets
+        self._attr_preset_modes = manager.preset_options()
 
     @property
     def _runtime(self) -> RoomRuntime:
@@ -86,7 +85,7 @@ class RoomThermostat(ClimateEntity):
     def preset_mode(self) -> str | None:
         """Return the active preset, or None for a manual change."""
         preset_id = self._runtime.preset_id
-        return preset_id if preset_id in self._friendly_presets else None
+        return preset_id if preset_id in self._attr_preset_modes else None
 
     @property
     def hvac_mode(self) -> HVACMode:
@@ -168,6 +167,7 @@ class RoomThermostat(ClimateEntity):
                 self.hass, self._tracked_entities(), self._handle_tracked_change
             )
         )
+        self.async_on_remove(self._manager.async_add_listener(self._handle_manager_update))
 
     def _tracked_entities(self) -> list[str]:
         """Return every entity the entity state depends on."""
@@ -180,5 +180,11 @@ class RoomThermostat(ClimateEntity):
     @callback
     def _handle_tracked_change(self, _event) -> None:
         """Refresh the entity when a bound entity changes."""
+        self._attr_preset_modes = self._manager.preset_options()
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_manager_update(self) -> None:
+        """Refresh the entity when presets are edited through the options flow."""
         self._attr_preset_modes = self._manager.preset_options()
         self.async_write_ha_state()

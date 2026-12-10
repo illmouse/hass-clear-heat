@@ -115,16 +115,47 @@ class HeatingManager:
         """Return the preset ids offered by the climate entities."""
         return [preset.preset_id for preset in self.visible_presets()]
 
+    def default_preset(self) -> Preset:
+        """Return the preset used for rooms that have no target yet."""
+        if PRESET_NIGHT not in self.presets:
+            self.presets[PRESET_NIGHT] = Preset(PRESET_NIGHT, PRESET_NIGHT)
+        return self.presets[PRESET_NIGHT]
+
+    def async_add_listener(self, listener: callback) -> callback:
+        """Register a callback notified about preset and runtime changes."""
+        self._listeners.append(listener)
+
+        @callback
+        def _remove_listener() -> None:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return _remove_listener
+
+    @callback
+    def async_notify_listeners(self) -> None:
+        """Notify every registered listener."""
+        for listener in list(self._listeners):
+            listener()
+
     async def async_load_state(self) -> None:
         """Restore room runtime state from the store."""
         stored = self._store.runtime if self._store else {}
+        default = self.default_preset()
         for room_id, config in self.rooms.items():
             data = stored.get(room_id, {})
+            configured_target = default.temperature_for(room_id)
+            stored_target = data.get("target_temperature")
             runtime = RoomRuntime(
                 config=config,
                 preset_id=data.get("preset_id", PRESET_NIGHT),
                 target_temperature=float(
-                    data.get("target_temperature", DEFAULT_PRESET_TEMPERATURE)
+                    stored_target
+                    if stored_target is not None
+                    else configured_target if configured_target is not None
+                    else self.manual_preset.temperature_for(
+                        room_id, DEFAULT_PRESET_TEMPERATURE
+                    )
                 ),
                 manual_temperature=(
                     float(data["manual_temperature"])
@@ -228,12 +259,25 @@ class HeatingManager:
         preset = self.presets.get(preset_id)
         if preset is None:
             return
-        target = preset.temperature_for(room_id, runtime.target_temperature)
-        if target is None:
-            target = runtime.target_temperature
-        runtime.preset_id = preset_id
+        await self.async_set_room_target(room_id, preset, runtime.target_temperature)
+
+    async def async_apply_preset_to_all(self, preset_id: str) -> None:
+        """Apply a preset to every room."""
+        for room_id in list(self.runtime):
+            await self.async_apply_preset(room_id, preset_id)
+
+    async def async_set_room_target(
+        self, room_id: str, preset: Preset, fallback: float
+    ) -> None:
+        """Store the target of a preset for one room and push it to the thermostats."""
+        runtime = self.runtime.get(room_id)
+        if runtime is None:
+            return
+        target = preset.temperature_for(room_id, fallback)
+        runtime.preset_id = preset.preset_id
         runtime.target_temperature = round(float(target), 2)
         self.async_schedule_save()
+        self.async_notify_listeners()
         await self.async_push_target(room_id)
 
     async def async_set_manual_temperature(self, room_id: str, temperature: float) -> None:
@@ -242,10 +286,12 @@ class HeatingManager:
         if runtime is None:
             return
         value = round(float(temperature), 2)
+        runtime.preset_id = PRESET_MANUAL
         runtime.target_temperature = value
         runtime.manual_temperature = value
         self.manual_preset.temperatures[room_id] = value
         self.async_schedule_save()
+        self.async_notify_listeners()
 
     async def async_push_target(self, room_id: str) -> None:
         """Send the room target temperature to every bound thermostat."""
