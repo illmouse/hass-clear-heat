@@ -13,6 +13,7 @@ from homeassistant.components.climate import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
@@ -52,6 +53,7 @@ class RoomThermostat(ClimateEntity):
         self._attr_unique_id = f"{DOMAIN}_{room_id}"
         self._attr_name = manager.rooms[room_id].name
         self._attr_preset_modes = manager.preset_options()
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, room_id)})
 
     @property
     def _runtime(self) -> RoomRuntime:

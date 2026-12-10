@@ -96,7 +96,11 @@ class HeatingManager:
         self.rooms: dict[str, RoomConfig] = {room.room_id: room for room in rooms}
         self.presets: dict[str, Preset] = {preset.preset_id: preset for preset in presets}
         self.runtime: dict[str, RoomRuntime] = {}
+        # Last value written into the remote temperature input of a room.
+        self.last_forwarded: dict[str, float] = {}
         self._listeners: list[callback] = []
+        # Listeners that only care about one room.
+        self._room_listeners: dict[str, list[callback]] = {}
         # Callbacks that remove the ``async_track_state_change_event`` subscriptions.
         self._unsubscribers: list[callback] = []
 
@@ -134,10 +138,34 @@ class HeatingManager:
 
         return _remove_listener
 
+    def async_add_room_listener(self, room_id: str, listener: callback) -> callback:
+        """Register a callback notified about changes of one room."""
+        self._room_listeners.setdefault(room_id, []).append(listener)
+
+        @callback
+        def _remove_listener() -> None:
+            listeners = self._room_listeners.get(room_id, [])
+            if listener in listeners:
+                listeners.remove(listener)
+
+        return _remove_listener
+
     @callback
-    def async_notify_listeners(self) -> None:
-        """Notify every registered listener."""
-        for listener in list(self._listeners):
+    def async_notify_listeners(self, room_ids: Iterable[str] | None = None) -> None:
+        """Notify the listeners of the given rooms, or all of them by default."""
+        if room_ids is None:
+            for listener in list(self._listeners):
+                listener()
+            for room_id in list(self._room_listeners):
+                self._notify_room(room_id)
+            return
+        for room_id in set(room_ids):
+            self._notify_room(room_id)
+
+    @callback
+    def _notify_room(self, room_id: str) -> None:
+        """Notify the listeners that follow a single room."""
+        for listener in list(self._room_listeners.get(room_id, [])):
             listener()
 
     async def async_load_state(self) -> None:
@@ -214,6 +242,9 @@ class HeatingManager:
         if new_state is None or new_state.state in ("unknown", "unavailable"):
             return
         self.hass.async_create_task(self.async_forward_temperatures(entity_id))
+        self.async_notify_listeners(
+            room.room_id for room in self.rooms_using_sensor(entity_id)
+        )
 
     async def async_forward_all_temperatures(self) -> None:
         """Forward every room sensor to its thermostats."""
@@ -253,6 +284,8 @@ class HeatingManager:
             {"entity_id": room.temperature_input, "value": value},
             blocking=False,
         )
+        self.last_forwarded[room.room_id] = round(value, 2)
+        self.async_notify_listeners([room.room_id])
 
     async def async_apply_preset(self, room_id: str, preset_id: str) -> None:
         """Apply a preset to one room and push the target onto its thermostats."""
@@ -280,7 +313,7 @@ class HeatingManager:
         runtime.preset_id = preset.preset_id
         runtime.target_temperature = round(float(target), 2)
         self.async_schedule_save()
-        self.async_notify_listeners()
+        self.async_notify_listeners([room_id])
         await self.async_push_target(room_id)
 
     async def async_set_manual_temperature(self, room_id: str, temperature: float) -> None:
@@ -294,7 +327,7 @@ class HeatingManager:
         runtime.manual_temperature = value
         self.manual_preset.temperatures[room_id] = value
         self.async_schedule_save()
-        self.async_notify_listeners()
+        self.async_notify_listeners([room_id])
 
     async def async_push_target(self, room_id: str) -> None:
         """Send the room target temperature to every bound thermostat."""
@@ -322,6 +355,8 @@ class HeatingManager:
         """Forget a removed room."""
         self.rooms.pop(room_id, None)
         self.runtime.pop(room_id, None)
+        self.last_forwarded.pop(room_id, None)
+        self._room_listeners.pop(room_id, None)
         self.manual_preset.temperatures.pop(room_id, None)
 
     def rooms_using_sensor(self, sensor_entity_id: str) -> Iterable[RoomConfig]:
