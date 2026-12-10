@@ -12,7 +12,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers import selector
-from homeassistant.helpers.typing import UNDEFINED, UndefinedType
+from homeassistant.helpers.typing import Undefined
 from homeassistant.util import slugify
 import voluptuous as vol
 
@@ -40,7 +40,7 @@ MENU_APPLY_PRESET = "apply_preset"
 def _room_schema(
     defaults: dict[str, Any] | None = None,
     *,
-    name_default: str | UndefinedType = UNDEFINED,
+    name_default: str | Undefined = Undefined,
 ) -> vol.Schema:
     """Return the schema of one room definition."""
     defaults = defaults or {}
@@ -90,7 +90,7 @@ def _slug(value: str) -> str:
 
 
 def _scalar_defaults(
-    raw: dict[str, Any], sentinel: Any | UndefinedType = UNDEFINED
+    raw: dict[str, Any], sentinel: Any | Undefined = Undefined
 ) -> dict[str, Any]:
     """Keep only scalar user input, dropping ``None`` and section markers."""
     return {
@@ -226,7 +226,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
     def _preset_schema(self, defaults: dict[str, Any]) -> vol.Schema:
         """Return the schema for a new preset across all rooms."""
         fields: dict[Any, Any] = {
-            vol.Required("name", default=defaults.get("name", UNDEFINED)): selector.TextSelector()
+            vol.Required("name", default=defaults.get("name", Undefined)): selector.TextSelector()
         }
         for room in self.config_entry.data.get(CONF_ROOMS, []):
             room_id = room[CONF_ROOM_ID]
