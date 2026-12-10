@@ -54,7 +54,7 @@
       },
       "edit_room_settings": {
         "title": "Room settings",
-        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors or the remote temperature input of the room. Current remote temperature input: {current_temperature_input}.",
+        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors or the remote temperature input of the room. Current bindings: thermostats {current_thermostats}, temperature sensor {current_temperature_sensor}, remote temperature input {current_temperature_input}.",
         "data": {
           "name": "Room name",
           "thermostats": "Real thermostats",

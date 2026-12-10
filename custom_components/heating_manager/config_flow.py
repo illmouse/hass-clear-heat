@@ -41,30 +41,23 @@ MENU_PRESET = "preset"
 MENU_APPLY_PRESET = "apply_preset"
 
 
-def _room_schema(
-    defaults: dict[str, Any] | None = None,
-    *,
-    name_default: str | Undefined = Undefined,
-) -> vol.Schema:
+def _room_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     """Return the schema of one room definition.
 
-    The sentinel default is applied to the marker only: passing it as the
-    keyword ``default`` leaves ``Undefined`` inside the serialized schema and
-    makes the form fail with ``Unable to serialize to JSON``.
+    Only values that exist are passed as defaults: ``Undefined`` inside a
+    schema default cannot be serialized and breaks the form with
+    ``Unable to serialize to JSON``.
     """
     defaults = defaults or {}
     return vol.Schema(
         {
-            vol.Required(CONF_ROOM_NAME, default=name_default): selector.TextSelector(),
+            vol.Required(CONF_ROOM_NAME): selector.TextSelector(),
             vol.Required(
                 CONF_THERMOSTATS, default=defaults.get(CONF_THERMOSTATS, [])
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="climate", multiple=True)
             ),
-            vol.Required(
-                CONF_TEMPERATURE_SENSOR,
-                default=defaults.get(CONF_TEMPERATURE_SENSOR),
-            ): selector.EntitySelector(
+            vol.Required(CONF_TEMPERATURE_SENSOR): selector.EntitySelector(
                 selector.EntitySelectorConfig(
                     domain="sensor", device_class="temperature"
                 )
@@ -183,11 +176,17 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
         index = self._room_index(rooms, self._selected_room_id)
         if index is None:
             return self.async_abort(reason="room_not_found")
-        # The optional temperature input has no marker default, so the current
-        # binding is offered through the field description instead.
+        # Markers carry no defaults, so the current bindings are shown in the
+        # step description instead of being offered as field defaults.
         placeholders = {
+            "current_thermostats": ", ".join(
+                rooms[index].get(CONF_THERMOSTATS) or []
+            )
+            or "-",
+            "current_temperature_sensor": rooms[index].get(CONF_TEMPERATURE_SENSOR)
+            or "-",
             "current_temperature_input": rooms[index].get(CONF_TEMPERATURE_INPUT)
-            or "-"
+            or "-",
         }
         if user_input is not None:
             updated = _scalar_defaults(dict(user_input))
@@ -337,9 +336,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
 
     def _preset_schema(self, defaults: dict[str, Any]) -> vol.Schema:
         """Return the schema for a new preset across all rooms."""
-        fields: dict[Any, Any] = {
-            vol.Required("name", default=defaults["name"] if "name" in defaults else Undefined): selector.TextSelector()
-        }
+        fields: dict[Any, Any] = {vol.Required("name"): selector.TextSelector()}
         for room in self.config_entry.data.get(CONF_ROOMS, []):
             room_id = room[CONF_ROOM_ID]
             fields[
