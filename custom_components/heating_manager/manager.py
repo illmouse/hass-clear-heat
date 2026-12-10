@@ -97,6 +97,8 @@ class HeatingManager:
         self.presets: dict[str, Preset] = {preset.preset_id: preset for preset in presets}
         self.runtime: dict[str, RoomRuntime] = {}
         self._listeners: list[callback] = []
+        # Callbacks that remove the ``async_track_state_change_event`` subscriptions.
+        self._unsubscribers: list[callback] = []
 
     @property
     def manual_preset(self) -> Preset:
@@ -190,7 +192,7 @@ class HeatingManager:
             if room.temperature_sensor
         ]
         if sensors:
-            self._listeners.append(
+            self._unsubscribers.append(
                 async_track_state_change_event(
                     self.hass, sensors, self._async_sensor_changed
                 )
@@ -200,8 +202,9 @@ class HeatingManager:
     @callback
     def async_stop(self) -> None:
         """Stop watching the sensors."""
-        while self._listeners:
-            self._listeners.pop()()
+        while self._unsubscribers:
+            self._unsubscribers.pop()()
+        self._listeners.clear()
 
     @callback
     def _async_sensor_changed(self, event: Event[EventStateChangedData]) -> None:

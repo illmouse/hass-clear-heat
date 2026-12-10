@@ -31,4 +31,4 @@ Copy `custom_components/heating_manager` into `/config/custom_components/` and r
 
 ## Status
 
-Version 0.1.2, MVP. Delivered to the home Home Assistant instance; one room (`climate.kabinet`) is configured.
+Version 0.1.3, MVP. Delivered to the home Home Assistant instance; one room (`climate.kabinet`) is configured.
