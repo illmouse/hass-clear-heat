@@ -51,7 +51,8 @@ class RoomThermostat(ClimateEntity):
         self._manager = manager
         self._room_id = room_id
         self._attr_unique_id = f"{DOMAIN}_{room_id}"
-        self._attr_name = manager.rooms[room_id].name
+        # The device already carries the room name, so the entity adds none.
+        self._attr_name = None
         self._attr_preset_modes = manager.preset_options()
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, room_id)})
 
