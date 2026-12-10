@@ -95,7 +95,6 @@ def _async_sync_devices(
             name=room.name,
             manufacturer=NAME,
             model="Room thermostat",
-            entry_type=dr.DeviceEntryType.SERVICE,
             suggested_area=room.name,
         )
 

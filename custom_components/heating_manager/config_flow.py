@@ -33,6 +33,10 @@ from .const import (
 from .models import Preset
 
 CONF_GLOBAL_PRESET = "global_preset"
+CONF_SELECTED_ROOM = "room"
+MENU_ROOM = "room"
+MENU_EDIT_ROOM = "edit_room"
+MENU_DELETE_ROOM = "delete_room"
 MENU_PRESET = "preset"
 MENU_APPLY_PRESET = "apply_preset"
 
@@ -42,13 +46,16 @@ def _room_schema(
     *,
     name_default: str | Undefined = Undefined,
 ) -> vol.Schema:
-    """Return the schema of one room definition."""
+    """Return the schema of one room definition.
+
+    The sentinel default is applied to the marker only: passing it as the
+    keyword ``default`` leaves ``Undefined`` inside the serialized schema and
+    makes the form fail with ``Unable to serialize to JSON``.
+    """
     defaults = defaults or {}
     return vol.Schema(
         {
-            vol.Required(
-                CONF_ROOM_NAME, default=name_default
-            ): selector.TextSelector(),
+            vol.Required(CONF_ROOM_NAME, default=name_default): selector.TextSelector(),
             vol.Required(
                 CONF_THERMOSTATS, default=defaults.get(CONF_THERMOSTATS, [])
             ): selector.EntitySelector(
@@ -133,7 +140,14 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Choose what to edit."""
         return self.async_show_menu(
-            step_id="init", menu_options=["room", MENU_PRESET, MENU_APPLY_PRESET]
+            step_id="init",
+            menu_options=[
+                MENU_ROOM,
+                MENU_EDIT_ROOM,
+                MENU_DELETE_ROOM,
+                MENU_PRESET,
+                MENU_APPLY_PRESET,
+            ],
         )
 
     async def async_step_room(
@@ -141,17 +155,74 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Add a room to the integration."""
         if user_input is not None:
-            rooms = [dict(room) for room in self.config_entry.data.get(CONF_ROOMS, [])]
+            rooms = self._rooms()
             room = _scalar_defaults(dict(user_input))
             room_id = self._unique_room_id(room[CONF_ROOM_NAME], rooms)
             room[CONF_ROOM_ID] = room_id
             rooms.append(room)
-            self.hass.config_entries.async_update_entry(
-                self.config_entry, data={**self.config_entry.data, CONF_ROOMS: rooms}
-            )
+            self._async_store_rooms(rooms)
             self._adopt_preset_target(room_id)
             return self.async_create_entry(title="", data=self.config_entry.options)
-        return self.async_show_form(step_id="room", data_schema=_room_schema())
+        return self.async_show_form(step_id=MENU_ROOM, data_schema=_room_schema())
+
+    async def async_step_edit_room(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a room to edit."""
+        if not self._rooms():
+            return self.async_abort(reason="no_rooms")
+        if user_input is not None:
+            self._selected_room_id = user_input[CONF_SELECTED_ROOM]
+            return await self.async_step_edit_room_settings()
+        return self.async_show_form(
+            step_id=MENU_EDIT_ROOM, data_schema=self._room_picker_schema()
+        )
+
+    async def async_step_edit_room_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the name and the bindings of the selected room."""
+        rooms = self._rooms()
+        index = self._room_index(rooms, self._selected_room_id)
+        if index is None:
+            return self.async_abort(reason="room_not_found")
+        if user_input is not None:
+            updated = _scalar_defaults(dict(user_input))
+            updated[CONF_THERMOSTATS] = list(user_input.get(CONF_THERMOSTATS) or [])
+            updated[CONF_OPENING_SENSORS] = list(
+                user_input.get(CONF_OPENING_SENSORS) or []
+            )
+            if not updated[CONF_THERMOSTATS]:
+                return self.async_show_form(
+                    step_id="edit_room_settings",
+                    data_schema=_room_schema(user_input),
+                    errors={"base": "no_thermostats"},
+                )
+            updated[CONF_ROOM_ID] = rooms[index][CONF_ROOM_ID]
+            rooms[index] = updated
+            self._async_store_rooms(rooms)
+            return self.async_create_entry(title="", data=self.config_entry.options)
+        return self.async_show_form(
+            step_id="edit_room_settings",
+            data_schema=_room_schema(dict(rooms[index])),
+        )
+
+    async def async_step_delete_room(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Remove a room with its device and entities."""
+        if not self._rooms():
+            return self.async_abort(reason="no_rooms")
+        if user_input is not None:
+            room_id = user_input[CONF_SELECTED_ROOM]
+            rooms = [
+                room for room in self._rooms() if room[CONF_ROOM_ID] != room_id
+            ]
+            self._async_store_rooms(rooms)
+            return self.async_create_entry(title="", data=self.config_entry.options)
+        return self.async_show_form(
+            step_id=MENU_DELETE_ROOM, data_schema=self._room_picker_schema()
+        )
 
     async def async_step_preset(
         self, user_input: dict[str, Any] | None = None
@@ -190,6 +261,42 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
             step_id=MENU_APPLY_PRESET, data_schema=self._apply_schema()
         )
 
+    def _rooms(self) -> list[dict[str, Any]]:
+        """Return a mutable copy of the configured rooms."""
+        return [dict(room) for room in self.config_entry.data.get(CONF_ROOMS, [])]
+
+    def _async_store_rooms(self, rooms: list[dict[str, Any]]) -> None:
+        """Write the room list into the config entry."""
+        self.hass.config_entries.async_update_entry(
+            self.config_entry, data={**self.config_entry.data, CONF_ROOMS: rooms}
+        )
+
+    @staticmethod
+    def _room_index(rooms: list[dict[str, Any]], room_id: str | None) -> int | None:
+        """Return the position of a room in the room list."""
+        for index, room in enumerate(rooms):
+            if room[CONF_ROOM_ID] == room_id:
+                return index
+        return None
+
+    def _room_picker_schema(self) -> vol.Schema:
+        """Return the schema that picks one of the configured rooms."""
+        return vol.Schema(
+            {
+                vol.Required(CONF_SELECTED_ROOM): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=room[CONF_ROOM_ID],
+                                label=room.get(CONF_ROOM_NAME) or room[CONF_ROOM_ID],
+                            )
+                            for room in self._rooms()
+                        ]
+                    )
+                )
+            }
+        )
+
     def _manager(self):
         """Return the running manager, if the integration is set up."""
         return self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
@@ -226,7 +333,7 @@ class HeatingManagerOptionsFlow(OptionsFlowWithReload):
     def _preset_schema(self, defaults: dict[str, Any]) -> vol.Schema:
         """Return the schema for a new preset across all rooms."""
         fields: dict[Any, Any] = {
-            vol.Required("name", default=defaults.get("name", Undefined)): selector.TextSelector()
+            vol.Required("name", default=defaults["name"] if "name" in defaults else Undefined): selector.TextSelector()
         }
         for room in self.config_entry.data.get(CONF_ROOMS, []):
             room_id = room[CONF_ROOM_ID]

@@ -29,6 +29,8 @@
         "title": "Heating Manager options",
         "menu_options": {
           "room": "Add a room",
+          "edit_room": "Edit a room",
+          "delete_room": "Delete a room",
           "preset": "Add a preset",
           "apply_preset": "Apply a preset to all rooms"
         }
@@ -41,6 +43,31 @@
           "temperature_sensor": "Room temperature sensor",
           "opening_sensors": "Opening sensors (doors and windows)",
           "temperature_input": "Remote temperature input of the real thermostat"
+        }
+      },
+      "edit_room": {
+        "title": "Edit a room",
+        "description": "Pick the room whose name or bindings you want to change.",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "edit_room_settings": {
+        "title": "Room settings",
+        "description": "Change the name, the real thermostats, the temperature sensor, the opening sensors or the remote temperature input of the room.",
+        "data": {
+          "name": "Room name",
+          "thermostats": "Real thermostats",
+          "temperature_sensor": "Room temperature sensor",
+          "opening_sensors": "Opening sensors (doors and windows)",
+          "temperature_input": "Remote temperature input of the real thermostat"
+        }
+      },
+      "delete_room": {
+        "title": "Delete a room",
+        "description": "The room thermostat, its entities and its device are removed from Home Assistant.",
+        "data": {
+          "room": "Room"
         }
       },
       "preset": {
@@ -57,6 +84,13 @@
           "global_preset": "Preset"
         }
       }
+    },
+    "error": {
+      "no_thermostats": "Bind at least one real thermostat to the room."
+    },
+    "abort": {
+      "no_rooms": "There are no rooms to edit.",
+      "room_not_found": "The selected room does not exist any more."
     }
   }
 }

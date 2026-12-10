@@ -5,10 +5,10 @@
   "config_flow": true,
   "dependencies": ["binary_sensor", "climate", "number", "sensor"],
   "documentation": "https://gitea.home.bukafka.tech/home/heating-manager",
-  "integration_type": "service",
+  "integration_type": "hub",
   "iot_class": "local_push",
   "issue_tracker": "https://gitea.home.bukafka.tech/home/heating-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.2.4"
+  "version": "0.2.5"
 }
