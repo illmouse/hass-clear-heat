@@ -47,6 +47,10 @@ For authorized test-instance use only after backup/consumer prerequisites: copy 
 6. Update all actual consumers for changed entry/device identities and any unavoidable entity address changes using their native APIs/flows. Some config-entry data consumers cannot be edited in place; identify before cutover. Re-read all consumers and require zero unintended old references.
 7. Enable management/rooms in a controlled test sequence, verify heat/off, schedules, presets, thermal learned counters, availability, reload/restart and HA history. Retain the old disabled installation until the owner accepts recovery coverage and migration results. No physical heat delivery claim follows from a service-call success.
 
+## Disposable runtime staging
+
+See [STAGING.md](STAGING.md) and `scripts/stage_migration.py` for the isolated real-HA harness, actual attempted setup results, resource/dependency limitations and exact remaining validation. The harness includes native creation, disabled entries, authenticated runner operations, injected partial-write rollback and separate-process restart checks; these assertions have not yet completed successfully. Do not equate executable coverage with runtime migration approval.
+
 ## Regression evidence
 
 `tests/test_identity_migration.py` tests dry-run with no writes, complete remapping including archive and learned thermal data, repeat apply, source preservation, loaded runtime/entry rejection, target conflict, missing room state, unmapped preset room, missing sibling mapping and key collisions. These tests use small boundary fakes and do not establish HA runner rendering/authentication or production cutover correctness.
