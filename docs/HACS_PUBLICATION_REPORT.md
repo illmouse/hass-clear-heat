@@ -1,12 +1,12 @@
 # HACS Publication Report
 
-Verified 2026-12-12. Public CI activation is authorized; fixes are being committed and mirrored. No tag or GitHub Release is authorized or created.
+Verified 2026-12-12. Public CI activation is authorized; fixes are committed, integrated into canonical main and mirrored. No tag or GitHub Release is authorized or created.
 
 ## Identity And Scope
 
 Public mirror: https://github.com/illmouse/hass-clear-heat, owner `illmouse`, default branch `main`, public, Issues enabled, MIT recognized. Canonical source is Gitea `home/hass-clear-heat`; mirror configuration is owner-managed and unchanged. Description and topics are present, independently verified through the public GitHub API. Component/domain: `custom_components/clear_heat` / `clear_heat`; prepared manifest/version/tag: `0.6.0-beta.1` / `v0.6.0-beta.1`. Manifest links and codeowner now use GitHub / `@illmouse`.
 
-Implementation baseline is `123e7ef426837ab6564860f1505e8542a4c6dc1e`, branch `room-settings-form`. This report describes the subsequent local documentation/release preparation, not a published revision. The release commit is the commit containing this report; obtain its exact SHA with `git rev-parse HEAD` after committing. No local tag proves public availability.
+Validated implementation SHA: `463e6c1a368169a4c6dd2b2e82935a8b712b0e5d`, integrated fast-forward through canonical PR #2. Canonical and GitHub main plus room-settings-form were verified at this identical SHA. This evidence document may be followed by documentation-only commits; each such commit still triggers normal CI. No local tag proves public availability.
 
 ## Requirements And Evidence
 
@@ -14,18 +14,18 @@ Implementation baseline is `123e7ef426837ab6564860f1505e8542a4c6dc1e`, branch `r
 | --- | --- | --- |
 | Public GitHub, MIT, enabled Issues, actual codeowner | PASS | Confirmed mirror/owner/default branch; manifest links updated. |
 | Description/topics | PASS | Public API confirms meaningful description and topics hacs, hacs-integration, home-assistant, thermostat-controller. |
-| One distributed integration and local branding | PASS locally | 25 component files; original PNG icons (SVG source in docs/assets/clearheat-icon.svg), translations and frontend assets packaged. Official HACS execution pending. |
+| One distributed integration and local branding | PASS locally | 25 component files; original PNG icons (SVG source in docs/assets/clearheat-icon.svg), translations and frontend assets packaged. Official HACS succeeded on the validated implementation SHA. |
 | HACS metadata | PASS locally | Name-only hacs.json; no unsupported minimum claim, country restriction or zip_release. |
 | Public README | PASS locally | Native flows, prerequisites, custom HACS URL, manual layout, limitations and support. |
 | Regression/package checks | PASS locally | 280 Python tests passed and 1 pre-existing skipped, including mocked publisher normal entrypoint tests. Archive scope, deterministic bytes/checksum, negative versions/notes/tags and secret sentinel covered. |
 | Node | PASS locally | Node 22.16.0: 9 tests passed. |
 | Ruff/compile/whitespace | PASS locally | Full checks rerun before commit; delivery summary contains final results. |
 | Workflow syntax | PASS locally | actionlint 1.7.12 downloaded from official release with verified SHA-256; no workflow findings. |
-| HACS/Hassfest on current code | PENDING | Previous public validation failed: https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929 (both HACS and Hassfest). Previous regression passed: https://github.com/illmouse/hass-clear-heat/actions/runs/49012609987. New exact-SHA runs must be inspected after mirroring. |
+| HACS/Hassfest on validated implementation | PASS | Both jobs succeeded on 463e6c1: https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291. Public main regression succeeded: https://github.com/illmouse/hass-clear-heat/actions/runs/49013357141. Previous validation on 63a7271 failed both jobs: https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929. |
 | Gated GitHub Release pipeline | PASS locally / NOT RUN remotely | Tag-triggered, shared regression+validation jobs, exact metadata, manual ZIP/checksum, read-only PR permissions; publishing alone uses scoped contents:write GITHUB_TOKEN. |
 | Runtime evidence | PASS for exercised paths | Prior owner verified authorized HA 2026.12.2 production migration/restart/sensor recovery, 9 loaded / 9 old disabled entries, 96 addresses/metadata and 16 preset values preserved. Runner removed/API absent after restart. See STAGING.md. No HA edits in release preparation. |
 | Minimum HA version | NOT ESTABLISHED | No supported minimum or historical compatibility matrix inferred from current-version evidence. |
-| Published-release HACS install/update | NOT RUN | Install the exact future release in authorized test HA, restart, exercise native flows and update/redownload. |
+| Published-release HACS install/update | NOT RUN | Install the exact future release in authorized test HA through Marketplace; fresh install opens setup without restart, updates require restart. Exercise native flows and update/redownload. |
 | Core domain conflict incl. upcoming release | NOT VERIFIED | Official next.home-assistant.io/integrations.json check must pass at catalog submission. |
 | Published GitHub Release / default inclusion | NOT RUN | No Release or catalog submission created here. |
 
@@ -60,7 +60,7 @@ Current official refs independently resolved by GitHub commit APIs: hacs/action 
 
 ## Remaining Activation
 
-See [submission guide](HACS_SUBMISSION_GUIDE.md): owner sets metadata/environment/tag protection, authorizes exact commit push/mirroring and later tag publication, obtains successful public validation/release runs, tests that release via HACS, then prepares a catalog PR with actual evidence links. No acceptance or compatibility claims are inferred from prepared files.
+See [submission guide](HACS_SUBMISSION_GUIDE.md): owner verifies release environment/tag protection, separately authorizes an exact tag/Release, tests that release through Marketplace, then prepares a catalog PR with actual evidence links. Source push/mirroring, metadata and implementation CI are complete. No acceptance or compatibility claims are inferred from prepared files.
 
 ## Public CI Correction
 
@@ -69,3 +69,5 @@ Baseline 63a7271 was mirrored publicly before this correction. Hassfest found th
 Read-only diagnosis found git subprocesses waiting in an interactive pager before subsequent edits could run. No active hooks or worktree divergence explained the apparent disappearance. Commands now disable paging and verify persisted diffs. No reset/revert was performed.
 
 Marketplace terminology and fresh-install flow were independently checked against the official HA 2026.11 release source: https://www.home-assistant.io/blog/2026/11/04/release-202611/#welcome-to-the-marketplace and https://www.home-assistant.io/integrations/marketplace/. HA 2026.11+ includes Marketplace, Settings > Marketplace > Add from link for custom repositories, GitHub device sign-in for custom repositories, fresh Install to setup without restart, updates with restart. Older HACS UI is documented only as a historical path, without claiming older ClearHeat compatibility. HACS Action and Hassfest remain their actual CI names.
+
+Local verification on corrected implementation: pytest 9.2.0 (280 passed, 1 pre-existing skip), Ruff 0.17.7, Python 3.12 compileall, Node 22.16.0 (9 passed), actionlint 1.7.12, deterministic 25-file ZIP and SHA-256 verification all passed. No new checks were skipped. Release environment/reviewer and v* protection settings require owner verification at https://github.com/illmouse/hass-clear-heat/settings/environments and https://github.com/illmouse/hass-clear-heat/settings/rules; public unauthenticated API evidence does not establish those private settings.

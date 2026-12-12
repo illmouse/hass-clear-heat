@@ -10,7 +10,7 @@ At https://github.com/illmouse/hass-clear-heat/settings/environments, create/con
 
 ## 2. Verify Mirrored CI
 
-Canonical main and the public mirror are being updated through the authorized source push. Inspect https://github.com/illmouse/hass-clear-heat/actions for the exact current SHA. Require **Local Regression Checks** and both **HACS** and **Hassfest** jobs of **Publication Validation**. Previous run https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929 failed both validation jobs; previous regression https://github.com/illmouse/hass-clear-heat/actions/runs/49012609987 passed. The report records corrected-code results once observed. No ignores or bypasses are permitted.
+Implementation `463e6c1a368169a4c6dd2b2e82935a8b712b0e5d` is integrated into canonical main through PR #2 and mirrored at the same SHA. Both **HACS** and **Hassfest** passed: https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291. **Local Regression Checks** on main passed: https://github.com/illmouse/hass-clear-heat/actions/runs/49013357141. Prior validation failed at https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929; fixes and regressions are in the report. Documentation-only follow-ups trigger CI as usual. Before any future release, require all checks on its exact SHA; no ignores or bypasses.
 
 ## 3. Approve The Exact Beta Tag And Release
 
@@ -56,8 +56,8 @@ After the fork branch exists publicly, open https://github.com/hacs/default/comp
 ## Links
 
 Link to current release: unavailable until authorized publication; copy its actual URL.
-Link to successful HACS action (without the ignore key): copy the successful exact-code run URL.
-Link to successful hassfest action (if integration): copy the successful exact-code run URL.
+Link to successful HACS action (without the ignore key): https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291 (463e6c1; replace if release code changes).
+Link to successful hassfest action (if integration): https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291 (463e6c1; replace if release code changes).
 ```
 
 Do not submit missing evidence. Both checks can link to one run if both actually succeeded. A prepared guide is not a catalog PR.
