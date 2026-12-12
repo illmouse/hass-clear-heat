@@ -39,3 +39,45 @@ def test_register_native_flow_extension(monkeypatch):
 def test_extension_registered_from_integration_setup():
     lifecycle = (ROOT / "__init__.py").read_text()
     assert "await async_setup_frontend(hass)" in lifecycle
+
+
+def test_http_dependency_declared_for_static_paths():
+    import json
+
+    manifest = json.loads((ROOT / "manifest.json").read_text())
+    assert "http" in manifest["dependencies"]
+
+
+def test_config_entry_only_schema_uses_home_assistant_validator():
+    import ast
+
+    tree = ast.parse((ROOT / "__init__.py").read_text())
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "homeassistant.helpers"
+        and any(
+            alias.name == "config_validation" and alias.asname == "cv"
+            for alias in node.names
+        )
+        for node in tree.body
+    )
+    assignment = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "CONFIG_SCHEMA"
+            for target in node.targets
+        )
+    )
+    validator = Mock(return_value=object())
+    namespace = {
+        "cv": SimpleNamespace(config_entry_only_config_schema=validator),
+        "DOMAIN": "clear_heat",
+    }
+    exec(  # noqa: S102 - trusted local schema assignment
+        compile(ast.Module(body=[assignment], type_ignores=[]), "schema", "exec"),
+        namespace,
+    )
+    validator.assert_called_once_with("clear_heat")
+    assert namespace["CONFIG_SCHEMA"] is validator.return_value

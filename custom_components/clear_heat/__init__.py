@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import config_validation as cv
 
 from .catalog import HeatingCoordinator
 from .const import DOMAIN
 from .frontend import async_setup_frontend
 from .manager import RoomController
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = ["climate", "sensor", "binary_sensor", "number"]
 

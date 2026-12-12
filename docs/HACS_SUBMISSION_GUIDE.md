@@ -1,18 +1,16 @@
 # ClearHeat: Remaining Publication Steps
 
-Prepared 2026-12-12 for https://github.com/illmouse/hass-clear-heat, domain `clear_heat`, beta `0.6.0-beta.1`, tag `v0.6.0-beta.1`, future stable `0.6.0`. Public mirror/main/MIT/Issues and GitHub owner `illmouse` are confirmed. Existing mirror configuration is unchanged. No push, tag, dispatch, Release or submission occurred here. See [publication report](HACS_PUBLICATION_REPORT.md) for verified scope and [release policy](../llm_wiki/release.md).
+Prepared 2026-12-12 for https://github.com/illmouse/hass-clear-heat, domain `clear_heat`, beta `0.6.0-beta.1`, tag `v0.6.0-beta.1`, future stable `0.6.0`. Public mirror/main/MIT/Issues and GitHub owner `illmouse` are confirmed. Existing mirror configuration is unchanged. Source push/mirroring and CI activation are authorized; no tag, Release or catalog submission is authorized here. See [publication report](HACS_PUBLICATION_REPORT.md) for verified scope and [release policy](../llm_wiki/release.md).
 
 ## 1. Activate Repository Controls
 
-At https://github.com/illmouse/hass-clear-heat, edit **About**: confirm description `Explainable room heating, shared presets and coordinated boiler control for Home Assistant`; add topics `home-assistant`, `hacs`, `custom-integration`, `heating`, `thermostat`. Topics are currently empty. MIT and enabled Issues are already verified.
+GitHub About description/topics, MIT and enabled Issues are already verified through the public API.
 
 At https://github.com/illmouse/hass-clear-heat/settings/environments, create/configure environment **release** with required owner review and allowed release tags. In **Settings > Rules > Rulesets**, protect `v*` tags from movement/deletion, including mirror actors. Do not change mirror direction or credentials. The workflow uses the GitHub repository-scoped GITHUB_TOKEN only in the publishing job; it requires `contents: write` for that job, no PAT. Expected result: untrusted PRs have no publication privileges and only approved immutable tags may publish.
 
-## 2. Authorize And Mirror Reviewed Code
+## 2. Verify Mirrored CI
 
-The prepared working branch is `room-settings-form`; public default is `main`. Review the local implementation commit, checks and notes, then explicitly authorize pushing/integrating the intended code into the canonical branch and owner-managed mirror. Do not blindly mirror an older default branch or tag uncommitted changes. This guide does not authorize a push.
-
-Open https://github.com/illmouse/hass-clear-heat/actions. Require **Local Regression Checks** and **Publication Validation** (HACS and Hassfest) to pass on that exact commit with no ignores. Record actual run URLs and SHA. No successful public run is claimed here. Fix failures and repeat after code changes. Current empty topics can fail HACS; correct repository metadata first.
+Canonical main and the public mirror are being updated through the authorized source push. Inspect https://github.com/illmouse/hass-clear-heat/actions for the exact current SHA. Require **Local Regression Checks** and both **HACS** and **Hassfest** jobs of **Publication Validation**. Previous run https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929 failed both validation jobs; previous regression https://github.com/illmouse/hass-clear-heat/actions/runs/49012609987 passed. The report records corrected-code results once observed. No ignores or bypasses are permitted.
 
 ## 3. Approve The Exact Beta Tag And Release
 
@@ -33,7 +31,7 @@ Manual fallback, only after successful checks and separate approval: https://git
 
 ## 4. Test The Published Release Through HACS
 
-In an authorized test HA, add `https://github.com/illmouse/hass-clear-heat` under **HACS > Custom repositories**, category **Integration**. Find ClearHeat, enable prerelease visibility, select `0.6.0-beta.1`, download and restart HA. Add a room and management entry through **Settings > Devices & services**. Use test entities or explicitly authorized equipment.
+In authorized test HA 2026.11+, open **Settings > Marketplace > Add from link** and enter `https://github.com/illmouse/hass-clear-heat`. Complete GitHub device sign-in for this custom repository. Accept the community-project notice, select ClearHeat and the intended beta when available, then **Install**: a fresh install opens setup without restart; updates still require restart. Create room and management entries through the native setup flow / **Settings > Devices & services**. This does not imply default-catalog acceptance. Older HACS installer steps are described in README without a claim of older ClearHeat compatibility. Use test entities or explicitly authorized equipment.
 
 Exercise native room options/cancellation, preset numbers, manual/preset changes while off (must remain off), heat/off, sensor loss/recovery, control error/retry, two-room boiler aggregation, schedule start/end/overlap/manual override, management reload, restart and HACS redownload/update. Check the icon, frontend help, translations and Activities. Record exact HA/frontend/integration versions. Current production evidence is HA 2026.12.2, not a supported-minimum claim or proof that this future Release installs via HACS. Do not infer physical heat delivery from a sent command.
 

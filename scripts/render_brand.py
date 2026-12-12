@@ -1,4 +1,4 @@
-"""Render original ClearHeat geometry to PNG using Pillow (artwork only)."""
+"""Render PNG branding with Pillow; source artwork: docs/assets/clearheat-icon.svg."""
 
 from pathlib import Path
 

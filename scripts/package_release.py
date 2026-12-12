@@ -27,7 +27,6 @@ def build(output: Path, *, root: Path = ROOT, tag: str | None = None) -> int:
         "frontend/flow-help.js",
         "brand/icon.png",
         "brand/icon@2x.png",
-        "brand/icon.svg",
     ]
     for name in required:
         if not (component / name).is_file():
@@ -43,7 +42,7 @@ def build(output: Path, *, root: Path = ROOT, tag: str | None = None) -> int:
         if path.is_symlink():
             raise ValueError(f"Symlinks are not permitted: {path.name}")
     for path in files:
-        if path.suffix not in {".py", ".json", ".js", ".png", ".svg"} or any(
+        if path.suffix not in {".py", ".json", ".js", ".png"} or any(
             part.startswith(".") for part in path.relative_to(component).parts
         ):
             raise ValueError(f"Unexpected package file: {path.name}")

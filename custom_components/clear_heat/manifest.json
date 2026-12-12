@@ -9,6 +9,7 @@
         "binary_sensor",
         "climate",
         "frontend",
+        "http",
         "logbook",
         "number",
         "sensor",

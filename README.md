@@ -32,18 +32,22 @@ You need:
 
 Independent control, opportunistic heating, residual estimation and adaptive stopping are disabled by default. In the default mode, the physical TRVs regulate themselves and do not contribute independent boiler demand.
 
+Original [ClearHeat artwork](docs/assets/clearheat-icon.svg) is maintained outside the runtime component. Home Assistant receives PNG brand icons; `scripts/render_brand.py` reproduces them with Pillow.
+
 ## Install
 
-### HACS Custom Repository
+### Marketplace (Home Assistant 2026.11 and later)
 
-[Open ClearHeat in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=illmouse&repository=hass-clear-heat&category=integration)
+Since [Home Assistant 2026.11](https://www.home-assistant.io/blog/2026/11/04/release-202611/#welcome-to-the-marketplace), HACS is built into Home Assistant as the [Marketplace](https://www.home-assistant.io/integrations/marketplace/), under **Settings > Marketplace** on every installation type. Do not install HACS separately on these versions. ClearHeat is a **custom repository**, not an accepted default-catalog entry.
 
-1. Install HACS first. Open **HACS > menu > Custom repositories**.
-2. Add `https://github.com/illmouse/hass-clear-heat` with category **Integration**.
-3. Find **ClearHeat** and download. Until a release exists, HACS uses the public default branch; once published, select the desired release and enable prerelease visibility for betas if needed.
-4. Restart Home Assistant, then follow setup below.
+1. Open **Settings > Marketplace** as an administrator and accept the community-project notice before installing.
+2. Select **Add from link** and enter `https://github.com/illmouse/hass-clear-heat`. Custom repositories require the GitHub device sign-in offered by Marketplace; it reads public information only.
+3. Open **ClearHeat** and select **Install**. A fresh integration install opens its setup flow directly, without restarting Home Assistant. Follow setup below.
+4. Updates still require a restart. Choose the intended published version when available, including beta visibility if needed; until a release exists, the custom repository uses its default branch.
 
-HACS downloads `custom_components/clear_heat` using its normal component-directory mechanism. The optional manual-install ZIP is a different layout; `zip_release` is not enabled.
+Existing HACS installations and custom repositories migrate automatically when upgrading to HA 2026.11. On older HA versions with an existing HACS installation, the legacy path is **HACS > menu > Custom repositories**, add the same URL with category **Integration**, download ClearHeat, restart, then add it under **Settings > Devices & services**. This describes the older installer UI; ClearHeat compatibility on older HA versions has not been established.
+
+The repository uses normal component-directory download (`custom_components/clear_heat`). The optional manual-install ZIP has a different layout; `zip_release` is not enabled.
 
 ### Manual
 

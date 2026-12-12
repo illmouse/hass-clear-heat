@@ -25,7 +25,10 @@ def test_release_package_is_complete_and_deterministic(tmp_path):
     assert first.read_bytes() == second.read_bytes()
     with ZipFile(first) as archive:
         names = archive.namelist()
-        assert len(names) == count
+        assert len(names) == count == 25
+        assert not any(name.endswith(".svg") for name in names)
+        assert "custom_components/clear_heat/brand/icon.png" in names
+        assert "custom_components/clear_heat/brand/icon@2x.png" in names
         assert all(
             name.startswith("custom_components/clear_heat/") for name in names
         )
@@ -85,3 +88,15 @@ def test_reject_directory_symlink(tmp_path):
     (component / "linked").symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(ValueError, match="Symlinks"):
         package.build(tmp_path / "release.zip", root=root)
+
+
+def test_source_artwork_is_not_a_runtime_asset(tmp_path):
+    import shutil
+
+    assert (ROOT / 'docs/assets/clearheat-icon.svg').is_file()
+    root = tmp_path / 'repository'
+    component = root / 'custom_components/clear_heat'
+    shutil.copytree(ROOT / 'custom_components/clear_heat', component)
+    shutil.copy(ROOT / 'docs/assets/clearheat-icon.svg', component / 'brand/icon.svg')
+    with pytest.raises(ValueError, match='Unexpected package file: icon.svg'):
+        package.build(tmp_path / 'release.zip', root=root)
