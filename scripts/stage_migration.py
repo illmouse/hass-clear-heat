@@ -47,7 +47,7 @@ async def exercise(config_dir):
         "api": {},
         "frontend": {},
         "websocket_api": {},
-        "clear_heat_migration": {},
+        "clear_heat_migration": {"allow_writes": True},
     }
     hass = await bootstrap.async_from_config_dict(config, hass=new_hass(config_dir))
     assert hass is not None
@@ -146,6 +146,10 @@ async def exercise(config_dir):
                 name="Preserved override",
                 icon="mdi:radiator",
             )
+            for domain, options in target.options.items():
+                registry.async_update_entity_options(
+                    source.entity_id, domain, dict(options)
+                )
             entities[source.entity_id] = target.entity_id
         from custom_components.clear_heat_migration.transfer import remap_payload
 
@@ -225,7 +229,7 @@ async def transfer_phase(config_dir):
             "recorder": {},
             "api": {},
             "websocket_api": {},
-            "clear_heat_migration": {},
+            "clear_heat_migration": {"allow_writes": True},
         },
         hass=new_hass(config_dir),
     )
@@ -258,6 +262,14 @@ async def transfer_phase(config_dir):
                 }
                 for key in snapshots:
                     snapshots[key] = await Store(hass, 1, key).async_load()
+                await ws.send_json({"id": 1, "type": "clear_heat_migration/snapshot"})
+                captured = await ws.receive_json()
+                assert captured["success"], captured
+                exported = captured["result"]
+                assert len(exported["entries"]) == 4
+                for key, value in data["sources"].items():
+                    assert exported["stores"][key] == value
+                print("PASS authenticated read-only full settings and Store export")
                 original_save = Store.async_save
                 failed = False
 
@@ -272,7 +284,7 @@ async def transfer_phase(config_dir):
                 try:
                     await ws.send_json(
                         {
-                            "id": 1,
+                            "id": 2,
                             "type": "clear_heat_migration/transfer",
                             "entries": data["entries"],
                             "entities": data["entities"],
@@ -292,7 +304,7 @@ async def transfer_phase(config_dir):
                 print(
                     "PASS authenticated partial-write failure restores actual Store snapshots"
                 )
-                for index, apply in enumerate((False, True, True), 2):
+                for index, apply in enumerate((False, True, True), 3):
                     await ws.send_json(
                         {
                             "id": index,
@@ -306,7 +318,7 @@ async def transfer_phase(config_dir):
                     result = await ws.receive_json()
                     assert result["success"], result
                     assert result["result"]["pending_writes"] == (
-                        0 if index == 4 else 4
+                        0 if index == 5 else 4
                     ), result
         for key, expected in data["sources"].items():
             assert await Store(hass, 1, key).async_load() == expected

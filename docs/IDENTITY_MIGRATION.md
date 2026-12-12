@@ -122,3 +122,11 @@ Audit coverage: all 19 enumerated automations, the sole scene, 39 storage helper
 ## Regression evidence
 
 `tests/test_identity_migration.py` tests dry-run with no writes, complete remapping including archive and learned thermal data, repeat apply, source preservation, loaded runtime/entry rejection, target conflict, missing room state, unmapped preset room, missing sibling mapping and key collisions. These tests use small boundary fakes and do not establish HA runner rendering/authentication or production cutover correctness.
+
+## Maintenance execution and retirement
+
+The temporary runner defaults to administrator-only read-only snapshots. Explicit `allow_writes: true` enables preparation, transfer and maintenance endpoints. Native preparation journals new entry identities, preserves complete legacy data/options and inhibits control during creation. `clear_heat.identity_handover` journals stable entity row IDs, all reversible addresses, entity options and device metadata before registry changes; its inverse rollback restores parked source addresses without deleting either installation. Keep the map, journal, old code and source Stores together in private protected backup storage.
+
+After activation, compare desired state against the snapshot taken immediately before disabling the source; an earlier audit may precede a legitimate schedule transition. Verify real source-sensor recovery after restart, original entity ownership and metadata, preset values, schedule selection, learned inertia/counters, native options read/cancel, consumer references and physical boiler/valve reports. Do not generate arbitrary heat demand to test a relay.
+
+Retire the temporary writer by removing its YAML stanza and moving its component outside `custom_components`, retaining a protected recovery copy. Validate configuration and restart through normal HA operations. Confirm the temporary WebSocket API is unknown, all new entries loaded, all old entries disabled/unloaded, and real sensor recovery resumes climates automatically. Preserve the old installation until separately authorized removal.

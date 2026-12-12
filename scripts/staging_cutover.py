@@ -42,13 +42,17 @@ def preflight(registry, mapping):
 def metadata(entry):
     values = {key: getattr(entry, key) for key in METADATA}
     values["labels"] = sorted(values["labels"])
+    values["options"] = {key: dict(value) for key, value in entry.options.items()}
     return values
 
 
 def update(registry, entry, address, values):
     values = dict(values)
     values["labels"] = set(values["labels"])
+    options = values.pop("options")
     registry.async_update_entity(entry.entity_id, new_entity_id=address, **values)
+    for domain in set(entry.options) | set(options):
+        registry.async_update_entity_options(address, domain, options.get(domain))
 
 
 def by_id(registry, registry_id):
@@ -85,7 +89,7 @@ async def handover(hass, mapping, *, interrupt_after=None):
             raise ValueError("Controllers must remain disabled and unloaded")
     if "clear_heat" in hass.data or "heating_manager" in hass.data:
         raise ValueError("Runtime still present")
-    store = Store(hass, 1, "clear_heat.staging_cutover")
+    store = Store(hass, 1, "clear_heat.identity_handover")
     prior = await store.async_load()
     if prior and prior["status"] == "prepared":
         raise ValueError("Recover interrupted journal first")
@@ -109,6 +113,8 @@ async def handover(hass, mapping, *, interrupt_after=None):
 
 
 async def rehearse(hass, mapping):
+    from custom_components.clear_heat_migration.handover import handover, rollback
+
     registry = er.async_get(hass)
     before = {
         row.id: (row.entity_id, metadata(row)) for row in registry.entities.values()
@@ -132,7 +138,7 @@ async def rehearse(hass, mapping):
         row.id: (row.entity_id, metadata(row)) for row in registry.entities.values()
     }
     print("PASS address collision preflight makes no mutations")
-    store = Store(hass, 1, "clear_heat.staging_cutover")
+    store = Store(hass, 1, "clear_heat.identity_handover")
     for interruption in (1, 2, 3, len(mapping) * 2):
         try:
             await handover(hass, mapping, interrupt_after=interruption)
@@ -152,7 +158,11 @@ async def rehearse(hass, mapping):
     for move in journal["moves"]:
         target = registry.async_get(move["original"])
         assert target.id == move["target_id"]
-        assert metadata(target) == move["source_metadata"]
+        assert metadata(target) == move["source_metadata"], (
+            target.entity_id,
+            metadata(target),
+            move["source_metadata"],
+        )
         assert registry.async_get(move["parking"]).id == move["source_id"]
     assert registry.async_get(source_id).entity_id != target_id
     print(f"PASS all {len(mapping)} sibling addresses and labels/areas preserved")
@@ -160,13 +170,17 @@ async def rehearse(hass, mapping):
 
 async def verify_restart(hass, mapping):
     registry = er.async_get(hass)
-    journal = await Store(hass, 1, "clear_heat.staging_cutover").async_load()
+    journal = await Store(hass, 1, "clear_heat.identity_handover").async_load()
     assert journal["status"] == "complete"
     assert len(journal["moves"]) == len(mapping)
     for move in journal["moves"]:
         target = registry.async_get(move["original"])
         assert target.id == move["target_id"]
         assert target.platform == "clear_heat"
-        assert metadata(target) == move["source_metadata"]
+        assert metadata(target) == move["source_metadata"], (
+            target.entity_id,
+            metadata(target),
+            move["source_metadata"],
+        )
         assert registry.async_get(move["parking"]).id == move["source_id"]
     print("PASS separate-process restart preserves address ownership and metadata")
