@@ -85,9 +85,19 @@ async def exercise(config_dir):
                 "temperature_sensor": "sensor.synthetic_temperature",
             },
         )
+        coordinator = room.runtime_data.coordinator
+        await coordinator.async_save_preset(
+            "night", "Night", {room.entry_id: 18}, coordinator.revision
+        )
+        await coordinator.async_save_preset(
+            "day", "Day", {room.entry_id: 21}, coordinator.revision
+        )
+        await hass.async_block_till_done()
+        assert await hass.config_entries.async_reload(room.entry_id)
+        await hass.async_block_till_done()
         registry = er.async_get(hass)
         targets = list(er.async_entries_for_config_entry(registry, room.entry_id))
-        assert len(targets) >= 10, targets
+        assert len(targets) == 12, targets
         climate = next(
             target for target in targets if target.entity_id.startswith("climate.")
         )
@@ -113,6 +123,10 @@ async def exercise(config_dir):
             )
             await hass.config_entries.async_add(old)
             mapping[old.entry_id] = entry.entry_id
+        from homeassistant.helpers import area_registry, label_registry
+
+        area = area_registry.async_get(hass).async_create("Synthetic room area")
+        label = label_registry.async_get(hass).async_create("Synthetic climate")
         entities = {}
         old_room = next(key for key, value in mapping.items() if value == room.entry_id)
         for target in targets:
@@ -125,8 +139,21 @@ async def exercise(config_dir):
                 suggested_object_id="legacy_" + target.entity_id.split(".", 1)[1],
                 config_entry=hass.config_entries.async_get_entry(old_room),
             )
+            registry.async_update_entity(
+                source.entity_id,
+                area_id=area.id,
+                labels={label.label_id},
+                name="Preserved override",
+                icon="mdi:radiator",
+            )
             entities[source.entity_id] = target.entity_id
-        payload = deepcopy(room.runtime_data._as_dict())
+        from custom_components.clear_heat_migration.transfer import remap_payload
+
+        payload = remap_payload(
+            deepcopy(room.runtime_data._as_dict()),
+            {value: key for key, value in mapping.items()},
+            {},
+        )
         payload.update(
             hvac_mode="off",
             target_temperature=21,
@@ -139,7 +166,13 @@ async def exercise(config_dir):
         )
         payload["thermal"].update(inertia_minutes=[3, 5], measurements=42)
         source_payloads = {
-            "heating_manager.catalog": {"revision": 7, "presets": []},
+            "heating_manager.catalog": {
+                "revision": 7,
+                "presets": [
+                    {"preset_id": key, "name": key, "temperatures": {old_room: temp}}
+                    for key, temp in (("night", 18), ("day", 21))
+                ],
+            },
             "heating_manager.schedules": {"revision": 2, "bindings": []},
             "heating_manager.history": {
                 "records": [{"id": "synthetic", "subject": old_room}]
@@ -153,6 +186,15 @@ async def exercise(config_dir):
                 entry.entry_id, ConfigEntryDisabler.USER
             )
         await hass.async_block_till_done()
+        from custom_components.clear_heat_migration.transfer import pristine_payloads
+
+        room_key = f"clear_heat.room.{room.entry_id}"
+        await Store(hass, 1, "clear_heat.catalog").async_save(
+            {"revision": 0, "presets": []}
+        )
+        await Store(hass, 1, room_key).async_save(
+            pristine_payloads(hass, room_key, {room.entry_id: room})[0]
+        )
         (config_dir / "staging-map.json").write_text(
             json.dumps(
                 {
@@ -190,6 +232,9 @@ async def transfer_phase(config_dir):
     await hass.async_start()
     try:
         assert "clear_heat" not in hass.data
+        from custom_components.clear_heat_migration.transfer import async_transfer
+
+        await async_transfer(hass, data["entries"], data["entities"])
         user = await hass.auth.async_create_user(
             "Synthetic admin", group_ids=["system-admin"]
         )
@@ -270,6 +315,9 @@ async def transfer_phase(config_dir):
             hass, 1, f"clear_heat.room.{data['room']}"
         ).async_load()
         assert transferred["schedule_restore"]["target_temperature"] == 19
+        from staging_cutover import rehearse
+
+        await rehearse(hass, data["entities"])
         for entry_id in (data["manager"], data["room"]):
             await hass.config_entries.async_set_disabled_by(entry_id, None)
         await hass.async_block_till_done()
@@ -306,6 +354,9 @@ async def restart_phase(config_dir):
         assert room.runtime_data.thermal.measurements == 42
         assert room.runtime_data.target_temperature == 19
         assert room.runtime_data.schedule_restore is None
+        from staging_cutover import verify_restart
+
+        await verify_restart(hass, data["entities"])
         print("PASS separate-process restart preserves learned and desired state")
     finally:
         await hass.async_stop()
