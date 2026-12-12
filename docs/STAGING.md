@@ -18,6 +18,22 @@ unshare -Urn sh -c 'ip link set lo up; ip address add 192.0.2.1/32 dev lo; ip li
 
 No privileged host package installation is required or authorized by this procedure. The script refuses ordinary host networking. Port 18123 is reachable only inside the new namespace. Confirm filesystem and memory capacity before provisioning a runtime; allow space for HA, frontend archives/extraction and a temporary SQLite database in addition to the host's operating reserve. Remove only assets created for this disposable exercise.
 
+## Intended-version assessment: HA 2026.12.2
+
+PyPI provides HA 2026.12.2 (Python >=3.14.2). User-space CPython 3.14.2, the unmodified HA package and all 104 core dependency packages installed successfully. The exact frontend manifest requirement home-assistant-frontend==20261125.5 installed too; uv pip check reports all 105 installed packages compatible. Unlike the exploratory 2026.2.3 environment, lru-dict 1.4.1 is the actual required core pin here, not a substitution. Package freeze is retained at /tmp/clearheat-stock-freeze.txt.
+
+PASS WITH BOOTSTRAP LIMITATIONS: command 20261212-195547-b6bc10 ran the same three-process harness under /tmp/clearheat-ha-stock-venv/bin/python; all nine migration/address/restart milestones passed in /tmp/clearheat-stock-lifecycle.log. There were no ClearHeat platform errors. However, HA automatically loads additional components whose optional requirements were absent because runtime pip is disabled inside the namespace: ffmpeg, voice_support, analytics, radio_frequency, infrared, conversation and camera reported imports such as haffmpeg, aiohasupervisor, rf_protocols, infrared_protocols, hassil and numpy missing; downstream assist/tts/image processing components consequently failed. Marketplace network feeds were unreachable as expected in the namespace. Thus this is evidence for the exercised ClearHeat entry points on unmodified intended-version core dependencies, not clean whole-HA compatibility.
+
+Attempt to provision exact optional manifest requirements under the installed HA package_constraints.txt failed at pyspeex-noise==1.0.2: setuptools attempted a CPython 3.14 native build and raised `error: [Errno 2] No such file or directory: 'c++'`. Command 20261212-195830-151be6 and full log /tmp/clearheat-stock-bootstrap-deps.log retain the failure. No compiler/host packages were installed and no optional dependency version was substituted. Full optional-bootstrap validation requires a user-space compiler/toolchain or a compatible exact-version wheel. The failed batch installed no additional packages; installed-package compatibility still passes.
+
+Exact retry once a toolchain or exact wheels are available (ordinary provisioning network, outside the isolated runtime):
+
+```sh
+/tmp/clearheat-ha-staging-venv/bin/uv pip install --python /tmp/clearheat-ha-stock-venv/bin/python -c /tmp/clearheat-ha-stock-venv/lib/python3.14/site-packages/homeassistant/package_constraints.txt ha-ffmpeg==3.2.2 infrared-protocols==10.9.0 rf-protocols==4.3.0 gazetteer-matcher==1.1.0 hassil==3.13.1 home-assistant-intents==2026.12.1 PyTurboJPEG==1.8.3 av==19.0.2 numpy==2.3.2 pymicro-vad==1.0.1 pyspeex-noise==1.0.2 mutagen==1.48.1 aiohasupervisor==0.11.0
+```
+
+Then rerun the documented namespace command with /tmp/clearheat-ha-stock-venv/bin/python, inspect every bootstrap error and rerun dependency checking. Additional optional dependency/native-library requirements may appear; they have not been assumed resolved.
+
 ## Native address handover rehearsal: 2026-12-12
 
 `scripts/staging_cutover.py` is a disposable harness helper, not a production runner. The native lifecycle now creates both preset-number siblings through catalog operations and native room reload, giving exactly 12 entity types for one synthetic room. It resets only disposable target Stores to schema-derived pristine data after creating the fixture. The cached source preset map is explicitly reverse-remapped to source entry IDs.
