@@ -1,39 +1,18 @@
 # ClearHeat: Remaining Publication Steps
 
-Prepared 2026-12-12 for https://github.com/illmouse/hass-clear-heat, domain `clear_heat`, beta `0.6.0-beta.1`, tag `v0.6.0-beta.1`, future stable `0.6.0`. Public mirror/main/MIT/Issues and GitHub owner `illmouse` are confirmed. Existing mirror configuration is unchanged. Source push/mirroring and CI activation are authorized; no tag, Release or catalog submission is authorized here. See [publication report](HACS_PUBLICATION_REPORT.md) for verified scope and [release policy](../llm_wiki/release.md).
+Prepared 2026-12-12 for https://github.com/illmouse/hass-clear-heat, domain `clear_heat`, beta `0.6.0-beta.1`, tag `v0.6.0-beta.1`, future stable `0.6.0`. Public mirror/main/MIT/Issues and GitHub owner `illmouse` are confirmed. Existing mirror configuration is unchanged. The first beta tag and Release were explicitly authorized and published; no default-catalog submission is authorized. See [publication report](HACS_PUBLICATION_REPORT.md) for verified scope and [release policy](../llm_wiki/release.md).
 
-## 1. Activate Repository Controls
+## Completed Publication
 
-GitHub About description/topics, MIT and enabled Issues are already verified through the public API.
+The owner authorized publication and explicitly waived environment approval and tag protection for this single-maintainer repository. Do not create these controls as a prerequisite.
 
-At https://github.com/illmouse/hass-clear-heat/settings/environments, create/configure environment **release** with required owner review and allowed release tags. In **Settings > Rules > Rulesets**, protect `v*` tags from movement/deletion, including mirror actors. Do not change mirror direction or credentials. The workflow uses the GitHub repository-scoped GITHUB_TOKEN only in the publishing job; it requires `contents: write` for that job, no PAT. Expected result: untrusted PRs have no publication privileges and only approved immutable tags may publish.
-
-## 2. Verify Mirrored CI
-
-Implementation `463e6c1a368169a4c6dd2b2e82935a8b712b0e5d` is integrated into canonical main through PR #2 and mirrored at the same SHA. Both **HACS** and **Hassfest** passed: https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291. **Local Regression Checks** on main passed: https://github.com/illmouse/hass-clear-heat/actions/runs/49013357141. Prior validation failed at https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929; fixes and regressions are in the report. Documentation-only follow-ups trigger CI as usual. Before any future release, require all checks on its exact SHA; no ignores or bypasses.
-
-## 3. Approve The Exact Beta Tag And Release
-
-Review manifest `0.6.0-beta.1`, tag `v0.6.0-beta.1`, exact commit and the matching dated CHANGELOG section. Prepared date is 2026-12-12; update it if publication occurs later. Preview the actual notes locally with:
-
-```sh
-python scripts/release_metadata.py --tag v0.6.0-beta.1 --notes /tmp/clearheat-release-notes.md
-python scripts/package_release.py --tag v0.6.0-beta.1 --output /tmp/hass-clear-heat-0.6.0-beta.1.zip
-```
-
-The extracted changelog body is the ready-to-use release text; title **ClearHeat 0.6.0-beta.1**. It covers native presets/schedules/options, explainable heating, guarded identity migration and breaking legacy combined-entry limitations. Recheck notes rather than copying an obsolete draft.
-
-After explicit release approval, verify the tag is unused, create the annotated tag for the approved commit and push only that tag to the canonical remote through the normal owner process. Mirroring source/tags does not mirror Release objects. The GitHub **Release** workflow runs shared tests/HACS/Hassfest again against that tag, waits on environment review, validates tag/manifest/changelog, builds the manual ZIP/checksum, rechecks peeled remote SHA, then creates the GitHub Release. Approve the environment only for the reviewed SHA. Betas are prereleases and never latest. Stable releases become latest only if no newer stable exists.
-
-Inspect https://github.com/illmouse/hass-clear-heat/actions/workflows/release.yml and then https://github.com/illmouse/hass-clear-heat/releases. Expected assets: `hass-clear-heat-0.6.0-beta.1.zip` and `.zip.sha256`. The ZIP contains `custom_components/clear_heat/...`, for manual extraction into config; HACS uses normal component-directory download, with `zip_release` unset. Verify checksum and Release tag/source. A matching existing published release is a byte-verified no-op; an incomplete/draft/different one fails rather than overwriting. Investigate partial publication explicitly; never move a published tag to a fix.
-
-Manual fallback, only after successful checks and separate approval: https://github.com/illmouse/hass-clear-heat/releases/new, choose the already verified tag and exact commit, title above, paste the extracted notes, attach verified ZIP/checksum, mark **pre-release**, then publish. Avoid running manual and automated publishers concurrently. A draft/tag alone does not satisfy default listing.
+Published [ClearHeat 0.6.0-beta.1](https://github.com/illmouse/hass-clear-heat/releases/tag/v0.6.0-beta.1), prerelease=true, draft=false, never latest. Annotated tag v0.6.0-beta.1 points to `2d3e6620a96b58a411db38a5bb58f0f0d9c9dbc9` on both canonical Gitea and GitHub. All four release-workflow jobs succeeded: https://github.com/illmouse/hass-clear-heat/actions/runs/49014093611. Notes match the changelog and downloaded ZIP/checksum bytes were verified; see the report for the checksum and sizes. The tag is immutable by policy; fixes require a new version. No manual publication step remains.
 
 ## 4. Test The Published Release Through HACS
 
-In authorized test HA 2026.11+, open **Settings > Marketplace > Add from link** and enter `https://github.com/illmouse/hass-clear-heat`. Complete GitHub device sign-in for this custom repository. Accept the community-project notice, select ClearHeat and the intended beta when available, then **Install**: a fresh install opens setup without restart; updates still require restart. Create room and management entries through the native setup flow / **Settings > Devices & services**. This does not imply default-catalog acceptance. Older HACS installer steps are described in README without a claim of older ClearHeat compatibility. Use test entities or explicitly authorized equipment.
+In authorized test HA 2026.11+, open **Settings > Marketplace > Add from link** and enter `https://github.com/illmouse/hass-clear-heat`. Complete GitHub device sign-in for this custom repository. Accept the community-project notice, open **Settings > Devices & services > Marketplace**, find the ClearHeat repository device, enable its disabled **Pre-release** entity and turn on that switch. On the repository page use **three dots > Install another version**, select `v0.6.0-beta.1`, then **Install**: a fresh install opens setup without restart; updates still require restart. Create room and management entries through the native setup flow / **Settings > Devices & services**. This does not imply default-catalog acceptance. Older HACS installer steps are described in README without a claim of older ClearHeat compatibility. Use test entities or explicitly authorized equipment.
 
-Exercise native room options/cancellation, preset numbers, manual/preset changes while off (must remain off), heat/off, sensor loss/recovery, control error/retry, two-room boiler aggregation, schedule start/end/overlap/manual override, management reload, restart and HACS redownload/update. Check the icon, frontend help, translations and Activities. Record exact HA/frontend/integration versions. Current production evidence is HA 2026.12.2, not a supported-minimum claim or proof that this future Release installs via HACS. Do not infer physical heat delivery from a sent command.
+Exercise native room options/cancellation, preset numbers, manual/preset changes while off (must remain off), heat/off, sensor loss/recovery, control error/retry, two-room boiler aggregation, schedule start/end/overlap/manual override, management reload, restart and HACS redownload/update. Check the icon, frontend help, translations and Activities. Record exact HA/frontend/integration versions. Current production evidence is HA 2026.12.2, not a supported-minimum claim or proof that this published Release installs via Marketplace. Do not infer physical heat delivery from a sent command.
 
 ## 5. Prepare Default Catalog Submission
 
@@ -55,9 +34,9 @@ After the fork branch exists publicly, open https://github.com/hacs/default/comp
 
 ## Links
 
-Link to current release: unavailable until authorized publication; copy its actual URL.
-Link to successful HACS action (without the ignore key): https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291 (463e6c1; replace if release code changes).
-Link to successful hassfest action (if integration): https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291 (463e6c1; replace if release code changes).
+Link to current release: https://github.com/illmouse/hass-clear-heat/releases/tag/v0.6.0-beta.1
+Link to successful HACS action (without the ignore key): https://github.com/illmouse/hass-clear-heat/actions/runs/49014093611 (released SHA 2d3e662; replace for a newer release).
+Link to successful hassfest action (if integration): https://github.com/illmouse/hass-clear-heat/actions/runs/49014093611 (released SHA 2d3e662; replace for a newer release).
 ```
 
 Do not submit missing evidence. Both checks can link to one run if both actually succeeded. A prepared guide is not a catalog PR.

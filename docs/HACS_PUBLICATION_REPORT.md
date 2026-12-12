@@ -1,6 +1,18 @@
 # HACS Publication Report
 
-Verified 2026-12-12. Public CI activation is authorized; fixes are committed, integrated into canonical main and mirrored. No tag or GitHub Release is authorized or created.
+Verified 2026-12-12. The owner explicitly authorized and published the first beta; environment approval and tag protection were waived for the single-maintainer repository. The historical preparation evidence below predates publication.
+
+
+## Published Beta Evidence
+
+- Release: https://github.com/illmouse/hass-clear-heat/releases/tag/v0.6.0-beta.1; public, draft=false, prerelease=true; not latest (the latest URL redirects to the release list).
+- Approved/released commit: `2d3e6620a96b58a411db38a5bb58f0f0d9c9dbc9`; annotated tag object: `4e561342ccbaeb722d19dbe10c1246ffa105ee42`. Gitea and GitHub peeled tag refs match.
+- Release workflow PASS: https://github.com/illmouse/hass-clear-heat/actions/runs/49014093611; HACS, Hassfest, regression and publish jobs all succeeded on the exact released commit. Pre-tag validation/regression also passed at runs 49013482356 and 49013482484.
+- Release body exactly matches the dated changelog section; manifest version is `0.6.0-beta.1`.
+- Downloaded manual assets: `hass-clear-heat-0.6.0-beta.1.zip` (91,493 bytes), `hass-clear-heat-0.6.0-beta.1.zip.sha256` (99 bytes). ZIP SHA-256: `0ce0abcd5d6ce443ecab6f2a078e2cc96b2002446f13aeaa905c378ad1be0dc8`; uploaded checksum matches. All 25 archive files match the immutable tag byte-for-byte, rooted at `custom_components/clear_heat/`.
+- Public tagged hacs.json, manifest and component source are accessible. Normal Marketplace component-directory download is configured; zip_release is unset. No actual Marketplace install/update of this release was performed.
+- No environment or protections were configured by the agent. Workflow references environment `release` and completed without approval. GitHub may create that environment automatically; its actual configuration could not be inspected because the public API rate limit was reached.
+- Official Marketplace documentation verified: beta updates require enabling the disabled Pre-release entity and turning on its switch on the repository device; another version is selected through the repository menu's Install another version.
 
 ## Identity And Scope
 
@@ -22,18 +34,18 @@ Validated implementation SHA: `463e6c1a368169a4c6dd2b2e82935a8b712b0e5d`, integr
 | Ruff/compile/whitespace | PASS locally | Full checks rerun before commit; delivery summary contains final results. |
 | Workflow syntax | PASS locally | actionlint 1.7.12 downloaded from official release with verified SHA-256; no workflow findings. |
 | HACS/Hassfest on validated implementation | PASS | Both jobs succeeded on 463e6c1: https://github.com/illmouse/hass-clear-heat/actions/runs/49013337291. Public main regression succeeded: https://github.com/illmouse/hass-clear-heat/actions/runs/49013357141. Previous validation on 63a7271 failed both jobs: https://github.com/illmouse/hass-clear-heat/actions/runs/49012609929. |
-| Gated GitHub Release pipeline | PASS locally / NOT RUN remotely | Tag-triggered, shared regression+validation jobs, exact metadata, manual ZIP/checksum, read-only PR permissions; publishing alone uses scoped contents:write GITHUB_TOKEN. |
+| Gated GitHub Release pipeline | PASS remotely | Public release run succeeded with tag-triggered, shared regression+validation jobs, exact metadata, manual ZIP/checksum, read-only PR permissions; publishing alone uses scoped contents:write GITHUB_TOKEN. |
 | Runtime evidence | PASS for exercised paths | Prior owner verified authorized HA 2026.12.2 production migration/restart/sensor recovery, 9 loaded / 9 old disabled entries, 96 addresses/metadata and 16 preset values preserved. Runner removed/API absent after restart. See STAGING.md. No HA edits in release preparation. |
 | Minimum HA version | NOT ESTABLISHED | No supported minimum or historical compatibility matrix inferred from current-version evidence. |
-| Published-release HACS install/update | NOT RUN | Install the exact future release in authorized test HA through Marketplace; fresh install opens setup without restart, updates require restart. Exercise native flows and update/redownload. |
+| Published-release HACS install/update | NOT RUN | Install the exact published beta release in authorized test HA through Marketplace; fresh install opens setup without restart, updates require restart. Exercise native flows and update/redownload. |
 | Core domain conflict incl. upcoming release | NOT VERIFIED | Official next.home-assistant.io/integrations.json check must pass at catalog submission. |
-| Published GitHub Release / default inclusion | NOT RUN | No Release or catalog submission created here. |
+| Published GitHub Release / default inclusion | PASS / NOT SUBMITTED | Beta Release published; no default-catalog submission. |
 
 ## Release Contract
 
 The pipeline reuses normal CI instead of duplicating tests. HACS and Hassfest must both succeed; no ignores, skipped-gate bypasses or continue-on-error. The official actions internally execute container images; this task adds no container packaging or local container runs. Action commit pins do not make those upstream moving images reproducible.
 
-Source/tag mirroring does not create GitHub Release objects. The GitHub workflow publishes with its repository-scoped GITHUB_TOKEN; no mirror credentials, PAT or mirror reconfiguration are introduced. Configure the `release` environment and immutable tag rules before activation. A remote peeled-tag SHA guard refuses a tag that moved after validation; tag protection closes the non-atomic API race. Existing matching published assets are byte-checked and left unchanged; drafts/incomplete/different releases fail without overwriting. Stable backfills do not replace newer stable latest; betas are prereleases, never latest. Publication is serialized across workflow tags. External manual/API publishers require the same owner coordination.
+Source/tag mirroring does not create GitHub Release objects. The GitHub workflow publishes with its repository-scoped GITHUB_TOKEN; no mirror credentials, PAT or mirror reconfiguration are introduced. The owner waived environment approval and immutable tag rules for the first beta. A remote peeled-tag SHA guard refuses a tag that moved after validation; the non-atomic API race remains without tag protection. Existing matching published assets are byte-checked and left unchanged; drafts/incomplete/different releases fail without overwriting. Stable backfills do not replace newer stable latest; betas are prereleases, never latest. Publication is serialized across workflow tags. External manual/API publishers require the same owner coordination.
 
 The ZIP is for manual extraction into the HA config directory (`custom_components/clear_heat/...`). HACS keeps ordinary component-directory download. Packaging rejects symlinks/dotfiles/unexpected types and excludes caches/top-level private artifacts; this is not a universal secret scanner. Synthetic sentinels verify scope and outward diagnostic redaction, not absence of every possible secret in arbitrary source.
 
@@ -60,7 +72,7 @@ Current official refs independently resolved by GitHub commit APIs: hacs/action 
 
 ## Remaining Activation
 
-See [submission guide](HACS_SUBMISSION_GUIDE.md): owner verifies release environment/tag protection, separately authorizes an exact tag/Release, tests that release through Marketplace, then prepares a catalog PR with actual evidence links. Source push/mirroring, metadata and implementation CI are complete. No acceptance or compatibility claims are inferred from prepared files.
+See [submission guide](HACS_SUBMISSION_GUIDE.md): publication is complete; exact-release Marketplace testing remains NOT RUN. Default-catalog submission requires separate authorization. Source push/mirroring, metadata and implementation CI are complete. No acceptance or compatibility claims are inferred from prepared files.
 
 ## Public CI Correction
 
@@ -70,4 +82,4 @@ Read-only diagnosis found git subprocesses waiting in an interactive pager befor
 
 Marketplace terminology and fresh-install flow were independently checked against the official HA 2026.11 release source: https://www.home-assistant.io/blog/2026/11/04/release-202611/#welcome-to-the-marketplace and https://www.home-assistant.io/integrations/marketplace/. HA 2026.11+ includes Marketplace, Settings > Marketplace > Add from link for custom repositories, GitHub device sign-in for custom repositories, fresh Install to setup without restart, updates with restart. Older HACS UI is documented only as a historical path, without claiming older ClearHeat compatibility. HACS Action and Hassfest remain their actual CI names.
 
-Local verification on corrected implementation: pytest 9.2.0 (280 passed, 1 pre-existing skip), Ruff 0.17.7, Python 3.12 compileall, Node 22.16.0 (9 passed), actionlint 1.7.12, deterministic 25-file ZIP and SHA-256 verification all passed. No new checks were skipped. Release environment/reviewer and v* protection settings require owner verification at https://github.com/illmouse/hass-clear-heat/settings/environments and https://github.com/illmouse/hass-clear-heat/settings/rules; public unauthenticated API evidence does not establish those private settings.
+Local verification on corrected implementation: pytest 9.2.0 (280 passed, 1 pre-existing skip), Ruff 0.17.7, Python 3.12 compileall, Node 22.16.0 (9 passed), actionlint 1.7.12, deterministic 25-file ZIP and SHA-256 verification all passed. No new checks were skipped. The owner subsequently waived environment approval and v* protection for this beta. The agent did not configure those settings; see published-beta evidence above for the actual verification limit.

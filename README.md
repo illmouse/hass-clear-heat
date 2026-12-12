@@ -19,7 +19,7 @@ Permission to heat, a successful service call, a TRV's reported action and physi
 
 ## Compatibility And Requirements
 
-Current prepared version: **0.6.0-beta.1**. A public release has not yet been published by this preparation; [Releases](https://github.com/illmouse/hass-clear-heat/releases) is the authoritative delivery list. ClearHeat is a **HACS custom repository**, not an accepted default-store integration.
+Published beta: [**0.6.0-beta.1**](https://github.com/illmouse/hass-clear-heat/releases/tag/v0.6.0-beta.1). This is a pre-release, not the default stable version. ClearHeat is a **HACS custom repository**, not an accepted default-store integration.
 
 Production migration and restart recovery were verified on **Home Assistant 2026.12.2**: eight room climates recovered their real temperature sensors, nine ClearHeat entries loaded, and the original 96 entity addresses/metadata and 16 preset values were preserved. Native options opened/cancelled successfully. Isolated real-HA lifecycle checks also exercised creation, transfer, rollback and restart. This is evidence for exercised paths, not a compatibility matrix or an established minimum HA version. The native-form help extension depends on HA frontend internals. See [staging evidence and limits](docs/STAGING.md).
 
@@ -43,7 +43,7 @@ Since [Home Assistant 2026.11](https://www.home-assistant.io/blog/2026/11/04/rel
 1. Open **Settings > Marketplace** as an administrator and accept the community-project notice before installing.
 2. Select **Add from link** and enter `https://github.com/illmouse/hass-clear-heat`. Custom repositories require the GitHub device sign-in offered by Marketplace; it reads public information only.
 3. Open **ClearHeat** and select **Install**. A fresh integration install opens its setup flow directly, without restarting Home Assistant. Follow setup below.
-4. Updates still require a restart. Choose the intended published version when available, including beta visibility if needed; until a release exists, the custom repository uses its default branch.
+4. To receive this beta, open **Settings > Devices & services > Marketplace**, open the ClearHeat repository device, enable its disabled **Pre-release** entity, then turn on that switch. Marketplace offers stable releases by default. On the repository page, **three dots > Install another version** opens the version selector; verify `v0.6.0-beta.1` before installing. Updates require a restart. See the [official Marketplace instructions](https://www.home-assistant.io/integrations/marketplace/#keeping-installations-up-to-date).
 
 Existing HACS installations and custom repositories migrate automatically when upgrading to HA 2026.11. On older HA versions with an existing HACS installation, the legacy path is **HACS > menu > Custom repositories**, add the same URL with category **Integration**, download ClearHeat, restart, then add it under **Settings > Devices & services**. This describes the older installer UI; ClearHeat compatibility on older HA versions has not been established.
 
