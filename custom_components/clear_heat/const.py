@@ -1,0 +1,11 @@
+"""Stable integration and room binding keys."""
+
+DOMAIN = "clear_heat"
+NAME = "ClearHeat"
+CONF_ROOM_ID = "room_id"
+CONF_ROOM_NAME = "name"
+CONF_THERMOSTATS = "thermostats"
+CONF_TEMPERATURE_SENSOR = "temperature_sensor"
+CONF_OPENING_SENSORS = "opening_sensors"
+CONF_TEMPERATURE_INPUT = "temperature_input"
+PRESET_NONE = "none"

@@ -1,0 +1,446 @@
+{
+  "title": "ClearHeat",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add ClearHeat",
+        "menu_options": {
+          "room": "Room thermostat",
+          "manager": "Preset manager"
+        }
+      },
+      "room": {
+        "title": "Room thermostat",
+        "data": {
+          "name": "Room name",
+          "thermostats": "TRVs",
+          "temperature_sensor": "Room temperature sensor",
+          "temperature_inputs": "External temperature inputs",
+          "opening_sensors": "Opening sensors",
+          "heating_control_enabled": "Enable independent heating control",
+          "heating_hysteresis": "Room heating hysteresis (C)",
+          "early_stop_delta": "Early stop below target (C)",
+          "opportunistic_heating": "Participate in opportunistic heating",
+          "working_opening": "Working valve opening (%)",
+          "physical_accuracy": "Physical TRV hysteresis (C)",
+          "thermostat_controls": "Thermostat valve controls",
+          "estimate_expected_heating": "Estimate residual temperature rise",
+          "adaptive_early_stop": "Adaptive early stop",
+          "thermal_min_interval_minutes": "Minimum trend interval (minutes)"
+        },
+        "description": "Configure heating bindings and parameters. Each field includes an explanation.",
+        "data_description": {
+          "name": "Display name; enter nonempty text.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nName of the room thermostat in Home Assistant.",
+          "thermostats": "Room TRVs; select one or more climate entities.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect all physical radiator thermostats (climate entities) in this room.\n\nThe room forwards its mode and target temperature to them.",
+          "temperature_sensor": "Room reading; select one temperature sensor.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nRoom temperature used for display, external temperature forwarding and independent heating decisions.\n\nIf unavailable, independent heating stops.",
+          "temperature_inputs": "Forward readings; select number inputs or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nOptional number entities accepting external temperature for the TRVs.\n\nThe room sensor reading is forwarded to each input in its supported units and range.\n\nSelect external temperature inputs, not calibration or offset controls.",
+          "opening_sensors": "Opening indicator only; select binary sensors or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nOptional window or door sensors.\n\nAny open sensor turns on the room opening indicator; it does not inhibit heating or stop the boiler.",
+          "heating_control_enabled": "Room heating decisions; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nEnable room-based start/stop decisions and valve opening control.\n\nRequires an opening_entity binding for every selected TRV.\n\nWhen disabled, mode, target temperature and external temperature are still forwarded.\n\nWith independent control, room hvac_action reports permission to heat, not confirmed heat delivery.\n\nA physical TRV may report idle because its own temperature-control logic still applies.",
+          "heating_hysteresis": "Start-request gap; 0.1–5 C (default 0.4).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDrop below target that starts a new heat request.\n\nTarget 20 C and hysteresis 0.4 C starts demand at 19.6 C or below.\n\nExisting demand continues to the stop threshold.\n\nUsed with independent control.\n\nThis sets the room request threshold; it does not disable or replace the physical TRV hysteresis.",
+          "early_stop_delta": "Stop below target; 0–4 C, below hysteresis (default 0).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nStops demand below target to account for residual heat.\n\nTarget 20 C and delta 0.2 C stops at 19.8 C or above.\n\nZero stops at target.\n\nMust be smaller than heating hysteresis.\n\nWith adaptive early stop this is the fallback offset when no reliable prediction is available.",
+          "opportunistic_heating": "Use an already running boiler; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nAllows heating without independent demand when the shared boiler relay is already on and temperature is below the stop threshold.\n\nDoes not start or keep the boiler running.\n\nRequires independent room control and a bound boiler.\n\nRoom hvac_action can be heating while a physical TRV reports idle near target: permission to participate does not override the device hysteresis.\n\nNo extra exclusion zone based on physical hysteresis is applied.",
+          "working_opening": "Allowed-heating command; 1–100% (default 100).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nValue sent to opening_entity when heating is allowed; zero is sent on stop.\n\nFor a compatible 0-100% control, 100 means full working opening.\n\nNo conversion is performed.\n\nThis is a TRV setting, not confirmation of valve position.\n\nEven at 100%, the device may remain idle under its own temperature-control logic.",
+          "physical_accuracy": "Physical TRV hysteresis; -1 to -0.2 C (default -0.2).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDevice-specific value sent to optional accuracy_entity, such as a compatible TRV temperature_accuracy control.\n\nNot sensor calibration or room demand hysteresis.\n\nRange -1 to -0.2, default -0.2; check device documentation.\n\nNo effect without accuracy_entity.\n\nDisabling control does not restore the old device value.\n\nIf the TRV cannot disable hysteresis by accepting zero, its minimum supported hysteresis remains a limit on when it actually heats.\n\nClearHeat cannot bypass that limit; room and physical hvac_action may differ.\n\nExact switching thresholds depend on device firmware and previous state.",
+          "thermostat_controls": "TRV bindings; map climate IDs to compatible number controls.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nUsed only with independent heating control enabled.\n\nFor each physical thermostat, opening_entity receives the working opening while heating and zero when stopped; optional accuracy_entity receives the physical thermostat accuracy setting.\n\nUpdate these bindings when replacing devices; ordinary target temperature changes do not require editing them.\n\nExplicit bindings for every selected TRV.\n\nKeys must match climate entity IDs.\n\nEach binding needs opening_entity: a number control accepting zero and the working value.\n\naccuracy_entity is optional.\n\nNo automatic discovery.\n\nYAML example (replace entity IDs):\n\n```yaml\nclimate.trv:\n  opening_entity: number.trv_valve_opening_degree\n  accuracy_entity: number.trv_temperature_accuracy\n```",
+          "estimate_expected_heating": "Observe residual warming; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nEstimates the room temperature rise rate and residual warming after valves close.\n\nLearned parameters survive restarts.\n\nEnables observation without changing heating control.\n\nThe estimate is unknown until sufficient data is available.\n\nThis predicts air temperature change, not radiator power.",
+          "adaptive_early_stop": "Use learned stop offset; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nCalculates the stop threshold as target minus expected residual warming.\n\nReplaces the fixed early-stop offset when a reliable estimate is available; otherwise uses that offset as fallback.\n\nRequires residual-rise estimation and independent heating control.\n\nThe offset is bounded by the heating hysteresis; opportunistic heating respects early stop.",
+          "thermal_min_interval_minutes": "Minimum trend interval; 1–30 min (default 5; recommended 5–15).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\n**How the interval works**\n\n- A slope uses pairs of temperature readings separated by at least this interval.\n- The complete sample span must also reach the interval; at least **two points** are required.\n- A shorter interval reacts sooner but is more sensitive to sensor noise. A longer interval smooths noise but delays a usable trend.\n\n**Changing this setting**\n\nThe default is **5 minutes**; **5–15 minutes** is a useful starting range. Allowed values are **1–30 minutes**. The change applies after the final options Save. Entry reload resets the current heating/coasting phase, but keeps learned coefficients and the cumulative measurement counter.\n\n**Diagnostics**\n\n`thermal_measurements` counts accepted temperature observations cumulatively for the configured source. It survives restart and resets when the source changes; it is not the retained learned-cycle count.\n\n`thermal_learning_status`: **disabled** — collection off; **unavailable** — no usable temperature/control; **idle** — waiting for heating; **collecting_heating** — collecting heating readings; **waiting_for_peak** — watching residual warming; **waiting_for_cooldown** — waiting for cooling to complete the cycle.\n\nCycle diagnostics retain `thermal_last_cycle_result` (accepted, rejected, interrupted, or empty) and `thermal_last_cycle_reason`. A completed cycle can be accepted; too few points, insufficient span, a non-positive trend, short heating, or out-of-range rise/inertia can reject it. A new heating phase, sensor gap, clock reset, invalid reading, unavailable control, off mode, disabled collection, changed source/settings, restart, or coast timeout can interrupt or end collection. These stable reason codes explain collection, not confirmed physical heat delivery."
+        }
+      },
+      "manager": {
+        "title": "Preset manager",
+        "description": "Configure heating bindings and parameters. Each field includes an explanation.",
+        "data": {
+          "boiler_entity": "Boiler switch (optional)"
+        },
+        "data_description": {
+          "boiler_entity": "Shared boiler control; select one switch or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nShared boiler switch.\n\nTurns on while at least one controllable room has independent demand, and off when the last demand ends.\n\nWithout a binding the boiler is not controlled.\n\nDisable the previous controller before binding this relay."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Enter a room name.",
+      "no_thermostats": "Select at least one TRV.",
+      "invalid_binding": "Select a compatible entity.",
+      "invalid_thresholds": "Early stop delta must be smaller than the heating hysteresis.",
+      "adaptive_requires_estimation": "Enable residual-rise estimation and independent heating control.",
+      "invalid_interval": "Enter a finite number from 1 to 30 minutes."
+    },
+    "abort": {
+      "already_configured": "The manager is already configured.",
+      "single_manager_allowed": "Only one preset manager is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heating settings",
+        "menu_options": {
+          "manager": "Boiler settings",
+          "presets": "Presets",
+          "preset_apply": "Apply preset"
+        }
+      },
+      "basic": {
+        "title": "Basic settings",
+        "description": "Step 1: room name and bindings. Changes are saved only after the final step.",
+        "data": {
+          "name": "Room name",
+          "thermostats": "TRVs",
+          "temperature_sensor": "Room temperature sensor",
+          "temperature_inputs": "External temperature inputs",
+          "opening_sensors": "Opening sensors"
+        },
+        "data_description": {
+          "name": "Display name; enter nonempty text.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nName of the room thermostat in Home Assistant.",
+          "thermostats": "Room TRVs; select one or more climate entities.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect all physical radiator thermostats (climate entities) in this room.\n\nThe room forwards its mode and target temperature to them.",
+          "temperature_sensor": "Room reading; select one temperature sensor.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nRoom temperature used for display, external temperature forwarding and independent heating decisions.\n\nIf unavailable, independent heating stops.",
+          "temperature_inputs": "Forward readings; select number inputs or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nOptional number entities accepting external temperature for the TRVs.\n\nThe room sensor reading is forwarded to each input in its supported units and range.\n\nSelect external temperature inputs, not calibration or offset controls.",
+          "opening_sensors": "Opening indicator only; select binary sensors or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nOptional window or door sensors.\n\nAny open sensor turns on the room opening indicator; it does not inhibit heating or stop the boiler."
+        }
+      },
+      "advanced": {
+        "title": "Advanced settings",
+        "description": "Final step: Save applies all wizard changes. Expand the documentation below a field for details.",
+        "data": {
+          "heating_control_enabled": "Enable independent heating control",
+          "heating_hysteresis": "Room heating hysteresis (C)",
+          "early_stop_delta": "Early stop below target (C)",
+          "opportunistic_heating": "Participate in opportunistic heating",
+          "working_opening": "Working valve opening (%)",
+          "physical_accuracy": "Physical TRV hysteresis (C)",
+          "thermostat_controls": "Thermostat valve controls",
+          "estimate_expected_heating": "Estimate residual temperature rise",
+          "adaptive_early_stop": "Adaptive early stop",
+          "thermal_min_interval_minutes": "Minimum trend interval (minutes)"
+        },
+        "data_description": {
+          "heating_control_enabled": "Room heating decisions; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nEnable room-based start/stop decisions and valve opening control.\n\nRequires an opening_entity binding for every selected TRV.\n\nWhen disabled, mode, target temperature and external temperature are still forwarded.\n\nWith independent control, room hvac_action reports permission to heat, not confirmed heat delivery.\n\nA physical TRV may report idle because its own temperature-control logic still applies.",
+          "heating_hysteresis": "Start-request gap; 0.1–5 C (default 0.4).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDrop below target that starts a new heat request.\n\nTarget 20 C and hysteresis 0.4 C starts demand at 19.6 C or below.\n\nExisting demand continues to the stop threshold.\n\nUsed with independent control.\n\nThis sets the room request threshold; it does not disable or replace the physical TRV hysteresis.",
+          "early_stop_delta": "Stop below target; 0–4 C, below hysteresis (default 0).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nStops demand below target to account for residual heat.\n\nTarget 20 C and delta 0.2 C stops at 19.8 C or above.\n\nZero stops at target.\n\nMust be smaller than heating hysteresis.\n\nWith adaptive early stop this is the fallback offset when no reliable prediction is available.",
+          "opportunistic_heating": "Use an already running boiler; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nAllows heating without independent demand when the shared boiler relay is already on and temperature is below the stop threshold.\n\nDoes not start or keep the boiler running.\n\nRequires independent room control and a bound boiler.\n\nRoom hvac_action can be heating while a physical TRV reports idle near target: permission to participate does not override the device hysteresis.\n\nNo extra exclusion zone based on physical hysteresis is applied.",
+          "working_opening": "Allowed-heating command; 1–100% (default 100).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nValue sent to opening_entity when heating is allowed; zero is sent on stop.\n\nFor a compatible 0-100% control, 100 means full working opening.\n\nNo conversion is performed.\n\nThis is a TRV setting, not confirmation of valve position.\n\nEven at 100%, the device may remain idle under its own temperature-control logic.",
+          "physical_accuracy": "Physical TRV hysteresis; -1 to -0.2 C (default -0.2).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDevice-specific value sent to optional accuracy_entity, such as a compatible TRV temperature_accuracy control.\n\nNot sensor calibration or room demand hysteresis.\n\nRange -1 to -0.2, default -0.2; check device documentation.\n\nNo effect without accuracy_entity.\n\nDisabling control does not restore the old device value.\n\nIf the TRV cannot disable hysteresis by accepting zero, its minimum supported hysteresis remains a limit on when it actually heats.\n\nClearHeat cannot bypass that limit; room and physical hvac_action may differ.\n\nExact switching thresholds depend on device firmware and previous state.",
+          "thermostat_controls": "TRV bindings; map climate IDs to compatible number controls.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nUsed only with independent heating control enabled.\n\nFor each physical thermostat, opening_entity receives the working opening while heating and zero when stopped; optional accuracy_entity receives the physical thermostat accuracy setting.\n\nUpdate these bindings when replacing devices; ordinary target temperature changes do not require editing them.\n\nExplicit bindings for every selected TRV.\n\nKeys must match climate entity IDs.\n\nEach binding needs opening_entity: a number control accepting zero and the working value.\n\naccuracy_entity is optional.\n\nNo automatic discovery.\n\nYAML example (replace entity IDs):\n\n```yaml\nclimate.trv:\n  opening_entity: number.trv_valve_opening_degree\n  accuracy_entity: number.trv_temperature_accuracy\n```",
+          "estimate_expected_heating": "Observe residual warming; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nEstimates the room temperature rise rate and residual warming after valves close.\n\nLearned parameters survive restarts.\n\nEnables observation without changing heating control.\n\nThe estimate is unknown until sufficient data is available.\n\nThis predicts air temperature change, not radiator power.",
+          "adaptive_early_stop": "Use learned stop offset; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nCalculates the stop threshold as target minus expected residual warming.\n\nReplaces the fixed early-stop offset when a reliable estimate is available; otherwise uses that offset as fallback.\n\nRequires residual-rise estimation and independent heating control.\n\nThe offset is bounded by the heating hysteresis; opportunistic heating respects early stop.",
+          "thermal_min_interval_minutes": "Minimum trend interval; 1–30 min (default 5; recommended 5–15).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\n**How the interval works**\n\n- A slope uses pairs of temperature readings separated by at least this interval.\n- The complete sample span must also reach the interval; at least **two points** are required.\n- A shorter interval reacts sooner but is more sensitive to sensor noise. A longer interval smooths noise but delays a usable trend.\n\n**Changing this setting**\n\nThe default is **5 minutes**; **5–15 minutes** is a useful starting range. Allowed values are **1–30 minutes**. The change applies after the final options Save. Entry reload resets the current heating/coasting phase, but keeps learned coefficients and the cumulative measurement counter.\n\n**Diagnostics**\n\n`thermal_measurements` counts accepted temperature observations cumulatively for the configured source. It survives restart and resets when the source changes; it is not the retained learned-cycle count.\n\n`thermal_learning_status`: **disabled** — collection off; **unavailable** — no usable temperature/control; **idle** — waiting for heating; **collecting_heating** — collecting heating readings; **waiting_for_peak** — watching residual warming; **waiting_for_cooldown** — waiting for cooling to complete the cycle.\n\nCycle diagnostics retain `thermal_last_cycle_result` (accepted, rejected, interrupted, or empty) and `thermal_last_cycle_reason`. A completed cycle can be accepted; too few points, insufficient span, a non-positive trend, short heating, or out-of-range rise/inertia can reject it. A new heating phase, sensor gap, clock reset, invalid reading, unavailable control, off mode, disabled collection, changed source/settings, restart, or coast timeout can interrupt or end collection. These stable reason codes explain collection, not confirmed physical heat delivery."
+        },
+        "sections": {
+          "heating_control": {
+            "name": "Heating control",
+            "description": "Thresholds and opportunistic heating apply when independent heating control is enabled.",
+            "data": {
+              "heating_control_enabled": "Enable independent heating control",
+              "heating_hysteresis": "Room heating hysteresis (C)",
+              "early_stop_delta": "Early stop below target (C)",
+              "opportunistic_heating": "Participate in opportunistic heating"
+            },
+            "data_description": {
+              "heating_control_enabled": "Room heating decisions; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nEnable room-based start/stop decisions and valve opening control.\n\nRequires an opening_entity binding for every selected TRV.\n\nWhen disabled, mode, target temperature and external temperature are still forwarded.\n\nWith independent control, room hvac_action reports permission to heat, not confirmed heat delivery.\n\nA physical TRV may report idle because its own temperature-control logic still applies.",
+              "heating_hysteresis": "Start-request gap; 0.1–5 C (default 0.4).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDrop below target that starts a new heat request.\n\nTarget 20 C and hysteresis 0.4 C starts demand at 19.6 C or below.\n\nExisting demand continues to the stop threshold.\n\nUsed with independent control.\n\nThis sets the room request threshold; it does not disable or replace the physical TRV hysteresis.",
+              "early_stop_delta": "Stop below target; 0–4 C, below hysteresis (default 0).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nStops demand below target to account for residual heat.\n\nTarget 20 C and delta 0.2 C stops at 19.8 C or above.\n\nZero stops at target.\n\nMust be smaller than heating hysteresis.\n\nWith adaptive early stop this is the fallback offset when no reliable prediction is available.",
+              "opportunistic_heating": "Use an already running boiler; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nAllows heating without independent demand when the shared boiler relay is already on and temperature is below the stop threshold.\n\nDoes not start or keep the boiler running.\n\nRequires independent room control and a bound boiler.\n\nRoom hvac_action can be heating while a physical TRV reports idle near target: permission to participate does not override the device hysteresis.\n\nNo extra exclusion zone based on physical hysteresis is applied."
+            }
+          },
+          "residual_heat": {
+            "name": "Residual heat and adaptive stopping",
+            "description": "Residual-rise estimation can run independently for observation. Adaptive early stopping requires both residual-rise estimation and independent heating control.",
+            "data": {
+              "estimate_expected_heating": "Estimate residual temperature rise",
+              "adaptive_early_stop": "Adaptive early stop",
+              "thermal_min_interval_minutes": "Minimum trend interval (minutes)"
+            },
+            "data_description": {
+              "estimate_expected_heating": "Observe residual warming; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nEstimates the room temperature rise rate and residual warming after valves close.\n\nLearned parameters survive restarts.\n\nEnables observation without changing heating control.\n\nThe estimate is unknown until sufficient data is available.\n\nThis predicts air temperature change, not radiator power.",
+              "adaptive_early_stop": "Use learned stop offset; on or off (default off).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nCalculates the stop threshold as target minus expected residual warming.\n\nReplaces the fixed early-stop offset when a reliable estimate is available; otherwise uses that offset as fallback.\n\nRequires residual-rise estimation and independent heating control.\n\nThe offset is bounded by the heating hysteresis; opportunistic heating respects early stop.",
+              "thermal_min_interval_minutes": "Minimum trend interval; 1–30 min (default 5; recommended 5–15).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\n**How the interval works**\n\n- A slope uses pairs of temperature readings separated by at least this interval.\n- The complete sample span must also reach the interval; at least **two points** are required.\n- A shorter interval reacts sooner but is more sensitive to sensor noise. A longer interval smooths noise but delays a usable trend.\n\n**Changing this setting**\n\nThe default is **5 minutes**; **5–15 minutes** is a useful starting range. Allowed values are **1–30 minutes**. The change applies after the final options Save. Entry reload resets the current heating/coasting phase, but keeps learned coefficients and the cumulative measurement counter.\n\n**Diagnostics**\n\n`thermal_measurements` counts accepted temperature observations cumulatively for the configured source. It survives restart and resets when the source changes; it is not the retained learned-cycle count.\n\n`thermal_learning_status`: **disabled** — collection off; **unavailable** — no usable temperature/control; **idle** — waiting for heating; **collecting_heating** — collecting heating readings; **waiting_for_peak** — watching residual warming; **waiting_for_cooldown** — waiting for cooling to complete the cycle.\n\nCycle diagnostics retain `thermal_last_cycle_result` (accepted, rejected, interrupted, or empty) and `thermal_last_cycle_reason`. A completed cycle can be accepted; too few points, insufficient span, a non-positive trend, short heating, or out-of-range rise/inertia can reject it. A new heating phase, sensor gap, clock reset, invalid reading, unavailable control, off mode, disabled collection, changed source/settings, restart, or coast timeout can interrupt or end collection. These stable reason codes explain collection, not confirmed physical heat delivery."
+            }
+          },
+          "valve_settings": {
+            "name": "Valve parameters",
+            "description": "Applied when independent heating control is enabled through the bindings below. Working opening requires an opening control; physical hysteresis applies only when an accuracy control is bound.",
+            "data": {
+              "working_opening": "Working valve opening (%)",
+              "physical_accuracy": "Physical TRV hysteresis (C)"
+            },
+            "data_description": {
+              "working_opening": "Allowed-heating command; 1–100% (default 100).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nValue sent to opening_entity when heating is allowed; zero is sent on stop.\n\nFor a compatible 0-100% control, 100 means full working opening.\n\nNo conversion is performed.\n\nThis is a TRV setting, not confirmation of valve position.\n\nEven at 100%, the device may remain idle under its own temperature-control logic.",
+              "physical_accuracy": "Physical TRV hysteresis; -1 to -0.2 C (default -0.2).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDevice-specific value sent to optional accuracy_entity, such as a compatible TRV temperature_accuracy control.\n\nNot sensor calibration or room demand hysteresis.\n\nRange -1 to -0.2, default -0.2; check device documentation.\n\nNo effect without accuracy_entity.\n\nDisabling control does not restore the old device value.\n\nIf the TRV cannot disable hysteresis by accepting zero, its minimum supported hysteresis remains a limit on when it actually heats.\n\nClearHeat cannot bypass that limit; room and physical hvac_action may differ.\n\nExact switching thresholds depend on device firmware and previous state."
+            }
+          },
+          "thermostat_controls": {
+            "name": "TRV valve bindings",
+            "description": "Select valve opening and optional physical hysteresis controls for each thermostat. Choices are limited to its device entities; previously saved bindings remain available.",
+            "data": {
+              "opening_entity": "Valve opening control",
+              "accuracy_entity": "Physical hysteresis control (optional)"
+            },
+            "data_description": {
+              "opening_entity": "Valve command; select a number accepting zero and working opening.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nRequired with independent heating control enabled.\n\nThe number entity must accept zero and the working opening.\n\nReceives the working opening while heating and zero on stop.\n\nThis is a command, not confirmation of valve position.",
+              "accuracy_entity": "Physical hysteresis; select a compatible number or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nOptional number entity for the physical TRV hysteresis, such as temperature_accuracy.\n\nReceives the physical hysteresis value with independent control.\n\nThis is not sensor calibration or an external temperature input; check the device documentation."
+            }
+          }
+        }
+      },
+      "manager": {
+        "title": "Boiler settings",
+        "description": "Configure heating bindings and parameters. Each field includes an explanation.",
+        "data": {
+          "boiler_entity": "Boiler switch (optional)"
+        },
+        "data_description": {
+          "boiler_entity": "Shared boiler control; select one switch or leave empty.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nShared boiler switch.\n\nTurns on while at least one controllable room has independent demand, and off when the last demand ends.\n\nWithout a binding the boiler is not controlled.\n\nDisable the previous controller before binding this relay."
+        }
+      },
+      "room_presets": {
+        "title": "Room temperature for presets",
+        "description": "**Room: {room}**. Set the room target temperature below each preset heading. Changes take effect after Save on the final page.",
+        "data": {
+          "temperature": "Target temperature"
+        },
+        "data_description": {
+          "temperature": "Room preset target; 5–30 C in 0.5 C steps.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nRoom preset target; 5–30 C in 0.5 C steps."
+        }
+      },
+      "preset_edit": {
+        "title": "Edit preset",
+        "data": {
+          "preset_id": "Preset"
+        },
+        "data_description": {
+          "preset_id": "Shared preset; select one existing preset.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect a shared preset."
+        }
+      },
+      "preset_apply": {
+        "title": "Apply preset",
+        "data": {
+          "preset_id": "Preset"
+        },
+        "data_description": {
+          "preset_id": "Shared preset; select one existing preset.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect a shared preset."
+        }
+      },
+      "preset_create": {
+        "title": "Add preset",
+        "description": "Every configured room receives 18 C. Adjust individual temperatures on room devices or in room settings.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "Display name; enter nonempty text.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDisplay name.\n\nA stable internal key is generated automatically."
+        }
+      },
+      "preset_values": {
+        "title": "Edit preset",
+        "description": "Preset: {preset}. Temperatures are editable on each room device. Renaming preserves entity identity.",
+        "data": {
+          "name": "Name",
+          "delete": "Delete preset"
+        },
+        "data_description": {
+          "name": "Display name; enter nonempty text.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nShared display name.",
+          "delete": "Remove this item; on or off (confirmation required).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nContinue to deletion confirmation instead of renaming."
+        }
+      },
+      "preset_delete_confirm": {
+        "title": "Delete preset",
+        "description": "Delete preset {preset} and its temperature entities from all rooms? Rooms following it return to their manual target.",
+        "data": {
+          "confirm": "Confirm deletion"
+        },
+        "data_description": {
+          "confirm": "Confirm this action; on to proceed, off to cancel.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDeletes the preset for all rooms."
+        }
+      },
+      "preset_apply_rooms": {
+        "title": "Apply preset",
+        "data": {
+          "entry_ids": "Rooms"
+        },
+        "data_description": {
+          "entry_ids": "Target rooms; select one or more configured rooms.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect rooms.\n\nApplication is per room; failures do not roll back successful commands."
+        }
+      },
+      "preset_apply_result": {
+        "title": "Application result",
+        "description": "Applied: {succeeded}. Failed: {failed}. Successful commands are retained."
+      },
+      "presets": {
+        "title": "Presets",
+        "menu_options": {
+          "preset_create": "Add preset",
+          "preset_edit": "Rename or delete preset",
+          "schedules": "Schedules"
+        }
+      },
+      "preset_apply_scope": {
+        "title": "Where to apply",
+        "data": {
+          "scope": "Thermostats"
+        },
+        "data_description": {
+          "scope": "Application scope; all rooms or selected rooms.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nApply to every configured room or select rooms on the next page."
+        }
+      },
+      "preset_apply_confirm": {
+        "title": "Confirm application",
+        "description": "Apply {preset} to: {rooms}. Off rooms stay off.",
+        "data": {
+          "confirm": "Apply"
+        },
+        "data_description": {
+          "confirm": "Confirm this action; on to proceed, off to cancel.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nApply the selected preset now."
+        }
+      },
+      "schedules": {
+        "title": "Preset schedules",
+        "menu_options": {
+          "schedule_add": "Link schedule",
+          "schedule_edit": "Edit or unlink",
+          "schedule_conflicts": "Check conflicts"
+        }
+      },
+      "schedule_add": {
+        "title": "Schedule binding",
+        "description": "Only one active binding may apply a preset. Conflicts restore previous settings. Manual changes take precedence. Linking an already active schedule saves the current room settings as the baseline, including an already selected preset.",
+        "data": {
+          "schedule_entity": "Native HA schedule",
+          "preset_id": "Preset",
+          "enabled": "Enabled"
+        },
+        "data_description": {
+          "schedule_entity": "Schedule binding; select one existing schedule entity.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect a schedule.\n\nCreate new schedules in Settings > Devices & services > Helpers > Create helper > Schedule, then return here.",
+          "preset_id": "Shared preset; select one existing preset.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nApplies to all rooms.\n\nPrevious presets and targets are restored after the schedule ends.",
+          "enabled": "Include this binding; on or off.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDisabled bindings do not participate in scheduling or conflicts."
+        }
+      },
+      "schedule_values": {
+        "title": "Schedule binding",
+        "description": "Only one active binding may apply a preset. Conflicts restore previous settings. Manual changes take precedence. Linking an already active schedule saves the current room settings as the baseline, including an already selected preset.",
+        "data": {
+          "schedule_entity": "Native HA schedule",
+          "preset_id": "Preset",
+          "enabled": "Enabled",
+          "delete": "Unlink schedule"
+        },
+        "data_description": {
+          "schedule_entity": "Schedule binding; select one existing schedule entity.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nSelect a schedule.\n\nCreate new schedules in Settings > Devices & services > Helpers > Create helper > Schedule, then return here.",
+          "preset_id": "Shared preset; select one existing preset.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nApplies to all rooms.\n\nPrevious presets and targets are restored after the schedule ends.",
+          "enabled": "Include this binding; on or off.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nDisabled bindings do not participate in scheduling or conflicts.",
+          "delete": "Remove this item; on or off (confirmation required).\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nRequires confirmation.\n\nThe native schedule remains."
+        }
+      },
+      "schedule_edit": {
+        "title": "Select binding",
+        "data": {
+          "binding_id": "Schedule binding"
+        },
+        "data_description": {
+          "binding_id": "Schedule binding; select one existing binding.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nChoose an existing binding.\n\nUnlinking does not delete the native schedule helper."
+        }
+      },
+      "schedule_delete": {
+        "title": "Confirm unlinking",
+        "data": {
+          "confirm": "Confirm"
+        },
+        "data_description": {
+          "confirm": "Confirm this action; on to proceed, off to cancel.\n\n<!-- hass-clear-heat-help -->\nAbout this setting\nChoose an existing binding.\n\nUnlinking does not delete the native schedule helper."
+        }
+      },
+      "schedule_conflicts": {
+        "title": "Schedule conflicts",
+        "description": "Weekly overlaps: {conflicts}. Definitions not checked: {unavailable}. A dash means none. Reopen this page to refresh after editing schedules. Simultaneous active states are also checked at runtime."
+      }
+    },
+    "error": {
+      "invalid_name": "Enter a name.",
+      "no_thermostats": "Select at least one TRV.",
+      "invalid_binding": "Select a compatible entity.",
+      "invalid_thresholds": "Early stop delta must be smaller than the heating hysteresis.",
+      "adaptive_requires_estimation": "Enable residual-rise estimation and independent heating control.",
+      "version_conflict": "Catalog changed elsewhere. Close and reopen this flow.",
+      "manager_unavailable": "Management entry is unavailable.",
+      "preset_not_found": "Preset not found.",
+      "invalid_preset_key": "Invalid preset key.",
+      "duplicate_preset_key": "Preset key already exists.",
+      "invalid_temperature": "Enter a temperature from 5 to 30 C.",
+      "operation_failed": "Operation failed. Check availability and logs.",
+      "advanced_bindings_invalid": "This change invalidates advanced control bindings. Disable independent control or correct its bindings first.",
+      "no_rooms": "Select at least one room.",
+      "partial_failure": "Some rooms failed to apply the preset.",
+      "invalid_schedule": "Select an existing schedule.",
+      "duplicate_schedule": "Schedule already linked.",
+      "schedule_not_found": "Binding not found.",
+      "invalid_interval": "Enter a finite number from 1 to 30 minutes."
+    },
+    "abort": {
+      "manager_unavailable": "Management entry is unavailable.",
+      "no_presets": "No presets. Create one in the management entry.",
+      "no_rooms": "No configured rooms.",
+      "preset_saved": "Preset saved.",
+      "preset_deleted": "Preset deleted.",
+      "preset_applied": "Preset applied.",
+      "apply_finished": "Application finished.",
+      "schedule_saved": "Binding saved.",
+      "schedule_deleted": "Binding removed.",
+      "no_schedules": "No schedule bindings.",
+      "schedule_not_found": "Binding not found."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "room_temperature": {
+        "name": "Room temperature"
+      },
+      "target_temperature": {
+        "name": "Target temperature"
+      },
+      "thermostats": {
+        "name": "Bound thermostats"
+      },
+      "forwarded_temperature": {
+        "name": "Forwarded temperature"
+      },
+      "expected_heating_rise": {
+        "name": "Expected residual warming"
+      },
+      "stop_temperature": {
+        "name": "Heating stop temperature"
+      },
+      "thermal_measurements": {
+        "name": "Thermal measurements"
+      },
+      "thermal_learning_status": {
+        "name": "Thermal learning status",
+        "state": {
+          "disabled": "Collection disabled",
+          "unavailable": "Data unavailable",
+          "idle": "Waiting for heating",
+          "collecting_heating": "Collecting heating readings",
+          "waiting_for_peak": "Waiting for peak",
+          "waiting_for_cooldown": "Waiting for cooldown"
+        }
+      }
+    },
+    "binary_sensor": {
+      "window_open": {
+        "name": "Window open"
+      }
+    },
+    "number": {
+      "preset_temperature": {
+        "name": "Preset temperature {preset}"
+      }
+    }
+  },
+  "selector": {
+    "apply_scope": {
+      "options": {
+        "all": "All thermostats",
+        "selected": "Choose thermostats"
+      }
+    }
+  }
+}
