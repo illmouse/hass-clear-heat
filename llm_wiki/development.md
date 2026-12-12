@@ -102,6 +102,6 @@ The native-flow help extension is registered in `frontend.py`; `frontend/flow-he
 
 The integration version is in [`manifest.json`](../custom_components/clear_heat/manifest.json); [`hacs.json`](../hacs.json) contains HACS metadata. This is a custom integration installed by copying its component directory and restarting HA, not a container application.
 
-Follow the owner-approved [release process](release.md): SemVer, `vX.Y.Z` tags, manual manifest updates, and [Keep a Changelog](../CHANGELOG.md). Release publication requires approval of the specific release. GitHub HACS/Hassfest and regression workflows plus local packaging tooling are prepared; there is no automated publication workflow; do not infer remote release state from local tags alone.
+Follow the owner-approved [release process](release.md): SemVer, `vX.Y.Z` tags, manual manifest updates, and [Keep a Changelog](../CHANGELOG.md). Release publication requires approval of the specific release. GitHub HACS/Hassfest and regression workflows plus local packaging tooling are prepared; the tag-triggered publication workflow reuses these checks; do not infer remote release state from local tags alone.
 
 Do not introduce container build/publishing workflows from generic templates. Do not add a version bump just for agent documentation. Live installation and heating tests require an explicit deployment request; keep installation-specific hosts, credentials, backups, and device IDs out of generic agent guidance.

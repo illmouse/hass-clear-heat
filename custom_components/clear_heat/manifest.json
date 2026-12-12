@@ -2,7 +2,7 @@
     "domain": "clear_heat",
     "name": "ClearHeat",
     "codeowners": [
-        "@ill"
+        "@illmouse"
     ],
     "config_flow": true,
     "dependencies": [
@@ -14,10 +14,10 @@
         "sensor",
         "websocket_api"
     ],
-    "documentation": "https://gitea.home.bukafka.tech/home/hass-clear-heat",
+    "documentation": "https://github.com/illmouse/hass-clear-heat",
     "integration_type": "device",
     "iot_class": "local_push",
-    "issue_tracker": "https://gitea.home.bukafka.tech/home/hass-clear-heat/issues",
+    "issue_tracker": "https://github.com/illmouse/hass-clear-heat/issues",
     "requirements": [],
     "single_config_entry": false,
     "version": "0.6.0-beta.1"

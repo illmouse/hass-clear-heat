@@ -44,4 +44,15 @@ git push origin vX.Y.Z
 
 Do not overwrite published tags or releases; correct a published release with a new version. If a Gitea release is requested, use the matching tag and changelog notes through the available Gitea tools. Do not assume a tag creates a release automatically.
 
-GitHub validation and regression workflows are prepared locally; `scripts/package_release.py` builds an optional manual-install ZIP. There is no automated publication workflow or container publishing pipeline. Do not describe either as executed or introduce one merely to follow a generic template. Deploying the component to Home Assistant is a separate requested operation; a Git tag alone does not install it.
+## Mirrored GitHub publication
+
+Public mirror: https://github.com/illmouse/hass-clear-heat, default main. Canonical source remains Gitea home/hass-clear-heat; owner-managed mirror configuration is unchanged. Source/tag mirroring does not create GitHub Release objects.
+
+Release workflow runs shared regression and HACS/Hassfest workflows on mirrored tags, then publishes using only the scoped GITHUB_TOKEN (contents:write) in the release-environment job. PR/validation jobs are read-only and inherit no secrets. Configure owner approval for environment release and immutable v* tag protection before activation. A peeled remote tag SHA guard refuses code movement; tag protection closes the non-atomic API race. Publishing is serialized across workflow tags; coordinate external/manual publishers separately.
+
+Manifest/tag and one dated changelog section must agree. Prepared beta date 2026-12-12 must reflect the actual publication date. scripts/release_metadata.py accepts stable X.Y.Z and beta.N and extracts exact notes. scripts/package_release.py creates deterministic manual ZIP plus SHA-256, with custom_components/clear_heat root; HACS retains normal component-directory download (zip_release unset). Runtime assets only are shipped; no maintenance runner, tests or snapshots. Packaging scope checks are not a universal secret scanner.
+
+Existing matching published releases/assets are byte-verified no-ops; draft, incomplete or different releases fail without overwrite. Investigate partial publication explicitly; fix published code through a new version. Betas are prereleases/never latest; stable backfills cannot demote newer stable releases. See docs/HACS_SUBMISSION_GUIDE.md for approval/mirroring/run verification and authorized HACS testing. Preparation does not push, tag, dispatch or publish.
+
+
+GitHub concurrency keeps one running and one pending publication; additional pending jobs can replace an older pending job even with cancellation disabled. Approve tags sequentially, inspect each run, and rerun any cancelled run for an immutable approved tag. Serialization is not a durable release queue.

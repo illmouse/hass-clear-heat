@@ -1,6 +1,7 @@
 """Build a deterministic manual-install ZIP without publishing anything."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -38,9 +39,14 @@ def build(output: Path, *, root: Path = ROOT, tag: str | None = None) -> int:
         and "__pycache__" not in path.parts
         and path.suffix not in {".pyc", ".pyo"}
     )
-    for path in files:
+    for path in component.rglob("*"):
         if path.is_symlink():
             raise ValueError(f"Symlinks are not permitted: {path.name}")
+    for path in files:
+        if path.suffix not in {".py", ".json", ".js", ".png", ".svg"} or any(
+            part.startswith(".") for part in path.relative_to(component).parts
+        ):
+            raise ValueError(f"Unexpected package file: {path.name}")
         if path.suffix == ".json":
             json.loads(path.read_text())
     output = output.resolve()
@@ -56,6 +62,10 @@ def build(output: Path, *, root: Path = ROOT, tag: str | None = None) -> int:
     with ZipFile(output) as archive:
         if archive.testzip() is not None or len(archive.namelist()) != len(files):
             raise ValueError("ZIP integrity verification failed")
+    checksum = hashlib.sha256(output.read_bytes()).hexdigest()
+    output.with_suffix(output.suffix + ".sha256").write_text(
+        f"{checksum}  {output.name}" + chr(10)
+    )
     return len(files)
 
 

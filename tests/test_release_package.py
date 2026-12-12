@@ -51,3 +51,37 @@ def test_release_package_rejects_missing_asset(tmp_path):
     )
     with pytest.raises(ValueError, match="Missing runtime asset"):
         package.build(tmp_path / "release.zip", root=root)
+
+
+def test_checksum_and_secret_free_scope(tmp_path):
+    import hashlib
+    import shutil
+
+    root = tmp_path / "repository"
+    component = root / "custom_components/clear_heat"
+    shutil.copytree(ROOT / "custom_components/clear_heat", component)
+    sentinel = b"SYNTHETIC_SECRET_DO_NOT_SHIP"
+    (root / "private-snapshot.json").write_bytes(sentinel)
+    (root / "scripts").mkdir()
+    (root / "scripts/maintenance.py").write_bytes(sentinel)
+    output = tmp_path / "release.zip"
+    package.build(output, root=root)
+    assert output.with_suffix(".zip.sha256").read_text() == (
+        f"{hashlib.sha256(output.read_bytes()).hexdigest()}  release.zip" + chr(10)
+    )
+    with ZipFile(output) as archive:
+        assert all(sentinel not in archive.read(name) for name in archive.namelist())
+    (component / ".env").write_bytes(sentinel)
+    with pytest.raises(ValueError, match="Unexpected package file"):
+        package.build(output, root=root)
+
+
+def test_reject_directory_symlink(tmp_path):
+    import shutil
+
+    root = tmp_path / "repository"
+    component = root / "custom_components/clear_heat"
+    shutil.copytree(ROOT / "custom_components/clear_heat", component)
+    (component / "linked").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="Symlinks"):
+        package.build(tmp_path / "release.zip", root=root)
