@@ -88,6 +88,14 @@ async def exercise(config_dir):
         registry = er.async_get(hass)
         targets = list(er.async_entries_for_config_entry(registry, room.entry_id))
         assert len(targets) >= 10, targets
+        climate = next(
+            target for target in targets if target.entity_id.startswith("climate.")
+        )
+        state = hass.states.get(climate.entity_id)
+        assert state is not None
+        assert state.attributes["temperature"] == room.runtime_data.target_temperature
+        assert state.attributes["current_temperature"] == 19
+        assert room.runtime_data.climate.temperature_unit == "°C"
         mapping = {}
         for entry in (manager, room):
             old = ConfigEntry(
@@ -115,7 +123,7 @@ async def exercise(config_dir):
                     room.entry_id, old_room
                 ),
                 suggested_object_id="legacy_" + target.entity_id.split(".", 1)[1],
-                config_entry_id=old_room,
+                config_entry=hass.config_entries.async_get_entry(old_room),
             )
             entities[source.entity_id] = target.entity_id
         payload = deepcopy(room.runtime_data._as_dict())
@@ -123,7 +131,11 @@ async def exercise(config_dir):
             hvac_mode="off",
             target_temperature=21,
             manual_temperature=20,
-            schedule_restore={"target_temperature": 19, "preset_id": "none"},
+            schedule_restore={
+                "target_temperature": 19,
+                "manual_temperature": 20,
+                "preset_id": "none",
+            },
         )
         payload["thermal"].update(inertia_minutes=[3, 5], measurements=42)
         source_payloads = {
@@ -178,8 +190,12 @@ async def transfer_phase(config_dir):
     await hass.async_start()
     try:
         assert "clear_heat" not in hass.data
-        user = await hass.auth.async_create_user("Synthetic admin")
-        refresh = await hass.auth.async_create_refresh_token(user)
+        user = await hass.auth.async_create_user(
+            "Synthetic admin", group_ids=["system-admin"]
+        )
+        refresh = await hass.auth.async_create_refresh_token(
+            user, client_id="http://127.0.0.1:18123/"
+        )
         token = hass.auth.async_create_access_token(refresh)
         async with aiohttp.ClientSession() as session:  # noqa: SIM117
             async with session.ws_connect("http://127.0.0.1:18123/api/websocket") as ws:
@@ -250,6 +266,10 @@ async def transfer_phase(config_dir):
         for key, expected in data["sources"].items():
             assert await Store(hass, 1, key).async_load() == expected
         print("PASS authenticated runner dry-run/apply/retry and source preservation")
+        transferred = await Store(
+            hass, 1, f"clear_heat.room.{data['room']}"
+        ).async_load()
+        assert transferred["schedule_restore"]["target_temperature"] == 19
         for entry_id in (data["manager"], data["room"]):
             await hass.config_entries.async_set_disabled_by(entry_id, None)
         await hass.async_block_till_done()
@@ -284,10 +304,8 @@ async def restart_phase(config_dir):
         assert room.runtime_data.manual_temperature == 20
         assert list(room.runtime_data.thermal.inertia_minutes) == [3, 5]
         assert room.runtime_data.thermal.measurements == 42
-        assert room.runtime_data.schedule_restore == {
-            "target_temperature": 19,
-            "preset_id": "none",
-        }
+        assert room.runtime_data.target_temperature == 19
+        assert room.runtime_data.schedule_restore is None
         print("PASS separate-process restart preserves learned and desired state")
     finally:
         await hass.async_stop()

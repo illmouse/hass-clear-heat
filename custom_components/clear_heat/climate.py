@@ -33,6 +33,7 @@ class RoomThermostat(ClimateEntity):
     _attr_name = None
     _attr_should_poll = False
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes: ClassVar = [HVACMode.HEAT, HVACMode.OFF]
     _attr_min_temp = 5.0
     _attr_max_temp = 30.0
@@ -75,6 +76,14 @@ class RoomThermostat(ClimateEntity):
     @property
     def native_target_temperature(self):
         return self.room.target_temperature
+
+    @property
+    def current_temperature(self):
+        return self.native_current_temperature
+
+    @property
+    def target_temperature(self):
+        return self.native_target_temperature
 
     @property
     def hvac_mode(self):
