@@ -366,194 +366,203 @@ class HeatingCoordinator:
     async def async_evaluate_control(self, context=None):
         # This method is called with a room lock held: never acquire room locks here.
         async with self._control_lock:
+            try:
+                await self._async_evaluate_control(context)
+            except BaseException:
+                self.invalidate_room_decisions()
+                raise
+
+    async def _async_evaluate_control(self, context=None):
+        if not self.hass.is_running or self.reloading_entries:
             self.invalidate_room_decisions()
-            if not self.hass.is_running or self.reloading_entries:
-                return
-            generation = self._decision_generation
-            room_registry = dict(self.rooms)
-            boiler_entity = self.boiler_entity
-            manager_entry_id = self.manager_entry_id
-            decisions = {}
-            rooms = [
-                r
-                for r in self.rooms.values()
-                if r.config.heating_control_enabled and not r._stopped
-            ]
-            own = {}
-            for room in rooms:
-                room.update_thermal()
-                before = room.own_demand
-                result = decide(
-                    room.hvac_mode,
-                    room.temperature,
-                    room.target_temperature,
-                    before,
-                    room.config.heating_hysteresis,
-                    room.effective_early_stop_delta,
-                    False,
-                    stopped=room.adaptive_stop_latched,
+            return
+        generation = self._decision_generation
+        room_registry = dict(self.rooms)
+        boiler_entity = self.boiler_entity
+        manager_entry_id = self.manager_entry_id
+        decisions = {}
+        rooms = [
+            r
+            for r in self.rooms.values()
+            if r.config.heating_control_enabled and not r._stopped
+        ]
+        own = {}
+        for room in rooms:
+            room.update_thermal()
+            before = room.own_demand
+            result = decide(
+                room.hvac_mode,
+                room.temperature,
+                room.target_temperature,
+                before,
+                room.config.heating_hysteresis,
+                room.effective_early_stop_delta,
+                False,
+                stopped=room.adaptive_stop_latched,
+            )
+            room.own_demand = result.demand
+            if room._persisted != room._as_dict():
+                await room.async_flush()
+            own[room.entry_id] = (result, before)
+        eligible = [
+            r for r in rooms if own[r.entry_id][0].heating and r.control_usable
+        ]
+        state = (
+            self.hass.states.get(self.boiler_entity) if self.boiler_entity else None
+        )
+        observed_on = bool(state and state.state == "on")
+        if self._startup_reconciliation:
+            if self._startup_deadline is None:
+                # One existing control retry period bounds unresolved startup state.
+                self._startup_deadline = monotonic() + 60
+                self._startup_timer = asyncio.get_running_loop().call_later(
+                    60, self._finish_startup_reconciliation
                 )
-                room.own_demand = result.demand
-                if room._persisted != room._as_dict():
-                    await room.async_flush()
-                own[room.entry_id] = (result, before)
-            eligible = [
-                r for r in rooms if own[r.entry_id][0].heating and r.control_usable
-            ]
-            state = (
-                self.hass.states.get(self.boiler_entity) if self.boiler_entity else None
-            )
-            observed_on = bool(state and state.state == "on")
-            if self._startup_reconciliation:
-                if self._startup_deadline is None:
-                    # One existing control retry period bounds unresolved startup state.
-                    self._startup_deadline = monotonic() + 60
-                    self._startup_timer = asyncio.get_running_loop().call_later(
-                        60, self._finish_startup_reconciliation
-                    )
+            if (
+                observed_on
+                or monotonic() >= self._startup_deadline
+                or not self.boiler_entity
+            ):
+                self._startup_reconciliation = False
+        if not self._startup_reconciliation and self._startup_timer is not None:
+            self._startup_timer.cancel()
+            self._startup_timer = None
+        boiler_decision = (
+            self.boiler_entity,
+            bool(eligible),
+            tuple(r.entry_id for r in eligible),
+            observed_on,
+        )
+        if boiler_decision != self._last_boiler_decision:
+            self._boiler_decision_id = await self.history.async_record(
+                "decision",
+                "boiler",
+                {"before": self._last_boiler_decision, "after": boiler_decision},
+                context=context,
+                entity_id=self.boiler_entity,
+                name="ClearHeat",
+                message=(
+                    "Boiler heat requested by: "
+                    + ", ".join(r.config.name for r in eligible)
+                    if eligible
+                    else "No boiler heat required: no independent room requests"
+                )
                 if (
-                    observed_on
-                    or monotonic() >= self._startup_deadline
-                    or not self.boiler_entity
-                ):
-                    self._startup_reconciliation = False
-            if not self._startup_reconciliation and self._startup_timer is not None:
-                self._startup_timer.cancel()
-                self._startup_timer = None
-            boiler_decision = (
-                self.boiler_entity,
-                bool(eligible),
-                tuple(r.entry_id for r in eligible),
-                observed_on,
+                    self._last_boiler_decision is None
+                    or boiler_decision[:3] != self._last_boiler_decision[:3]
+                )
+                else None,
             )
-            if boiler_decision != self._last_boiler_decision:
-                self._boiler_decision_id = await self.history.async_record(
+            self._last_boiler_decision = boiler_decision
+        if self.boiler_entity:
+            await self._async_boiler_command(bool(eligible), context=context)
+        for room in rooms:
+            base, before = own[room.entry_id]
+            participate = (
+                room.config.opportunistic_heating
+                and observed_on
+                and room.control_usable
+            )
+            result = decide(
+                room.hvac_mode,
+                room.temperature,
+                room.target_temperature,
+                base.demand,
+                room.config.heating_hysteresis,
+                room.effective_early_stop_delta,
+                participate,
+                stopped=room.adaptive_stop_latched,
+            )
+            allowed = result.heating and room.control_usable
+            reason = result.reason if room.control_usable else "control_unavailable"
+            request = room in eligible
+            opportunistic = allowed and reason == "opportunistic_heating"
+            if (
+                not request
+                and room.config.opportunistic_heating
+                and reason == "within_hysteresis"
+                and (state is None or state.state not in ("on", "off"))
+            ):
+                opportunistic = None
+            decisions[room.entry_id] = (request, opportunistic)
+            was_pending = room.startup_reconciliation
+            room.startup_reconciliation = (
+                self._startup_reconciliation
+                and room.config.opportunistic_heating
+                and reason == "within_hysteresis"
+                and room.control_usable
+            )
+            if (
+                room.config.estimate_expected_heating
+                or room.config.adaptive_early_stop
+            ):
+                room.thermal.transition(
+                    allowed,
+                    monotonic(),
+                    room.temperature,
+                    valid=room.control_usable
+                    and not room.errors
+                    and room.hvac_mode == "heat",
+                )
+            details = {
+                "temperature": room.temperature,
+                "target": room.target_temperature,
+                "mode": room.hvac_mode,
+                "previous_demand": before,
+                "demand": base.demand,
+                "heating": allowed,
+                "reason": reason,
+                "hysteresis": room.config.heating_hysteresis,
+                "early_stop_delta": room.effective_early_stop_delta,
+                **room.thermal_diagnostics,
+                "opportunistic": room.config.opportunistic_heating,
+                "boiler_observed_on": observed_on,
+                "control_usable": room.control_usable,
+                "startup_reconciliation": room.startup_reconciliation,
+            }
+            changed = was_pending != room.startup_reconciliation or (
+                room.heating_allowed,
+                room.decision_reason,
+            ) != (
+                allowed,
+                reason,
+            )
+            if details != room._last_decision:
+                room.decision_id = await self.history.async_record(
                     "decision",
-                    "boiler",
-                    {"before": self._last_boiler_decision, "after": boiler_decision},
+                    room.entry_id,
+                    {"before": room._last_decision, "after": details},
                     context=context,
-                    entity_id=self.boiler_entity,
-                    name="ClearHeat",
+                    entity_id=room.entity_id,
+                    name=room.config.name,
                     message=(
-                        "Boiler heat requested by: "
-                        + ", ".join(r.config.name for r in eligible)
-                        if eligible
-                        else "No boiler heat required: no independent room requests"
+                        {
+                            "own_demand": "Independent heat request",
+                            "opportunistic_heating": "Joining heat from the running boiler",
+                            "stop_threshold_reached": "Heating stopped: stop threshold reached",
+                            "within_hysteresis": "Waiting within hysteresis",
+                            "user_off": "Heating disabled",
+                            "temperature_unavailable": "Heating stopped: temperature unavailable",
+                            "control_unavailable": "Heating stopped: TRV control unavailable",
+                        }[reason]
+                        + f"; temperature {room.temperature} C, target {room.target_temperature} C"
                     )
-                    if (
-                        self._last_boiler_decision is None
-                        or boiler_decision[:3] != self._last_boiler_decision[:3]
-                    )
+                    if changed
                     else None,
                 )
-                self._last_boiler_decision = boiler_decision
-            if self.boiler_entity:
-                await self._async_boiler_command(bool(eligible), context=context)
-            for room in rooms:
-                base, before = own[room.entry_id]
-                participate = (
-                    room.config.opportunistic_heating
-                    and observed_on
-                    and room.control_usable
-                )
-                result = decide(
-                    room.hvac_mode,
-                    room.temperature,
-                    room.target_temperature,
-                    base.demand,
-                    room.config.heating_hysteresis,
-                    room.effective_early_stop_delta,
-                    participate,
-                    stopped=room.adaptive_stop_latched,
-                )
-                allowed = result.heating and room.control_usable
-                reason = result.reason if room.control_usable else "control_unavailable"
-                request = room in eligible
-                opportunistic = allowed and reason == "opportunistic_heating"
-                if (
-                    not request
-                    and room.config.opportunistic_heating
-                    and reason == "within_hysteresis"
-                    and (state is None or state.state not in ("on", "off"))
-                ):
-                    opportunistic = None
-                decisions[room.entry_id] = (request, opportunistic)
-                was_pending = room.startup_reconciliation
-                room.startup_reconciliation = (
-                    self._startup_reconciliation
-                    and room.config.opportunistic_heating
-                    and reason == "within_hysteresis"
-                    and room.control_usable
-                )
-                if (
-                    room.config.estimate_expected_heating
-                    or room.config.adaptive_early_stop
-                ):
-                    room.thermal.transition(
-                        allowed,
-                        monotonic(),
-                        room.temperature,
-                        valid=room.control_usable
-                        and not room.errors
-                        and room.hvac_mode == "heat",
-                    )
-                details = {
-                    "temperature": room.temperature,
-                    "target": room.target_temperature,
-                    "mode": room.hvac_mode,
-                    "previous_demand": before,
-                    "demand": base.demand,
-                    "heating": allowed,
-                    "reason": reason,
-                    "hysteresis": room.config.heating_hysteresis,
-                    "early_stop_delta": room.effective_early_stop_delta,
-                    **room.thermal_diagnostics,
-                    "opportunistic": room.config.opportunistic_heating,
-                    "boiler_observed_on": observed_on,
-                    "control_usable": room.control_usable,
-                    "startup_reconciliation": room.startup_reconciliation,
-                }
-                changed = was_pending != room.startup_reconciliation or (
-                    room.heating_allowed,
-                    room.decision_reason,
-                ) != (
-                    allowed,
-                    reason,
-                )
-                if details != room._last_decision:
-                    room.decision_id = await self.history.async_record(
-                        "decision",
-                        room.entry_id,
-                        {"before": room._last_decision, "after": details},
-                        context=context,
-                        entity_id=room.entity_id,
-                        name=room.config.name,
-                        message=(
-                            {
-                                "own_demand": "Independent heat request",
-                                "opportunistic_heating": "Joining heat from the running boiler",
-                                "stop_threshold_reached": "Heating stopped: stop threshold reached",
-                                "within_hysteresis": "Waiting within hysteresis",
-                                "user_off": "Heating disabled",
-                                "temperature_unavailable": "Heating stopped: temperature unavailable",
-                                "control_unavailable": "Heating stopped: TRV control unavailable",
-                            }[reason]
-                            + f"; temperature {room.temperature} C, target {room.target_temperature} C"
-                        )
-                        if changed
-                        else None,
-                    )
-                    room._last_decision = details
-                room.heating_allowed, room.decision_reason = allowed, reason
-                if changed:
-                    room.notify()
-                    self.hass.async_create_task(room.async_reconcile())
-            if (
-                generation == self._decision_generation
-                and room_registry == self.rooms
-                and boiler_entity == self.boiler_entity
-                and manager_entry_id == self.manager_entry_id
-                and not self.reloading_entries
-            ):
-                self.room_decisions = decisions
-            self.notify()
+                room._last_decision = details
+            room.heating_allowed, room.decision_reason = allowed, reason
+            if changed:
+                room.notify()
+                self.hass.async_create_task(room.async_reconcile())
+        if (
+            generation == self._decision_generation
+            and room_registry == self.rooms
+            and boiler_entity == self.boiler_entity
+            and manager_entry_id == self.manager_entry_id
+            and not self.reloading_entries
+        ):
+            self.room_decisions = decisions
+        elif generation == self._decision_generation:
+            self.invalidate_room_decisions()
+        self.notify()

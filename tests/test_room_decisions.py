@@ -1,5 +1,7 @@
 """Coordinator snapshots for the room decision indicators."""
 
+import asyncio
+
 import pytest
 from test_backend import backend  # noqa: F401
 from test_control import controlled_room, run, runtime  # noqa: F401
@@ -102,5 +104,77 @@ def test_partial_room_failure_cannot_publish_partial_snapshot(runtime):  # noqa:
             await runtime.coordinator.async_evaluate_control()
         assert runtime.coordinator.room_decisions is None
         del second.update_thermal
+
+    run(runtime, scenario)
+
+
+def test_repeated_evaluation_preserves_snapshot_until_new_result(runtime):  # noqa: F811
+    async def scenario():
+        room = controlled_room(runtime)
+        coordinator = runtime.coordinator
+        runtime.state("switch.boiler", "on")
+        await coordinator.async_configure_boiler("switch.boiler")
+        notifications = []
+        coordinator.async_add_listener(lambda: notifications.append(coordinator.room_decisions))
+        await coordinator.async_evaluate_control()
+        assert notifications == [{room.entry_id: (True, False)}]
+        room.hvac_mode = "off"
+        await coordinator.async_evaluate_control()
+        assert notifications[-1] == {room.entry_id: (False, False)}
+        assert None not in notifications
+
+    run(runtime, scenario)
+
+
+def test_cancelled_waiter_preserves_snapshot(runtime):  # noqa: F811
+    async def scenario():
+        room = controlled_room(runtime)
+        coordinator = runtime.coordinator
+        await coordinator.async_evaluate_control()
+        async with coordinator._control_lock:
+            task = asyncio.create_task(coordinator.async_evaluate_control())
+            await asyncio.sleep(0)
+            coordinator.room_decisions = {room.entry_id: (False, False)}
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert coordinator.room_decisions == {room.entry_id: (False, False)}
+
+    run(runtime, scenario)
+
+
+def test_invalidation_during_evaluation_prevents_stale_snapshot(runtime):  # noqa: F811
+    async def scenario():
+        room = controlled_room(runtime)
+        coordinator = runtime.coordinator
+        await coordinator.async_evaluate_control()
+        while runtime.tasks:
+            tasks, runtime.tasks = runtime.tasks, []
+            await asyncio.gather(*tasks)
+        started = asyncio.Event()
+        resume = asyncio.Event()
+        original = coordinator.history.async_record
+
+        async def pause(*args, **kwargs):
+            started.set()
+            await resume.wait()
+            return await original(*args, **kwargs)
+
+        coordinator.history.async_record = pause
+
+        async def reconcile():
+            pass
+
+        room.async_reconcile = reconcile
+        room.hvac_mode = "off"
+        task = asyncio.create_task(coordinator.async_evaluate_control())
+        await started.wait()
+        coordinator.invalidate_room_decisions()
+        resume.set()
+        await task
+        assert coordinator.room_decisions is None
+        coordinator.history.async_record = original
+        await coordinator.async_evaluate_control()
+        assert coordinator.room_decisions == {room.entry_id: (False, False)}
 
     run(runtime, scenario)

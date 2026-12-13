@@ -6,6 +6,12 @@ This changelog starts with the documentation work below. Earlier development and
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
+### Fixed
+
+- Keep room decision indicators stable during normal recalculation while publishing complete updated decisions.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added
