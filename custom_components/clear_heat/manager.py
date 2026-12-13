@@ -121,6 +121,10 @@ class RoomConfig:
         )
 
 
+class ControlUnavailable(HomeAssistantError):
+    """A control state is temporarily unavailable."""
+
+
 class RoomController:
     """One room, one store, with a cached copy of the preset catalog."""
 
@@ -138,6 +142,12 @@ class RoomController:
         self.effective_early_stop_delta = self.config.early_stop_delta
         self.own_demand = False
         self.heating_allowed = False
+        self.startup_reconciliation = False
+        self._startup_bindings_pending = not hass.is_running or getattr(
+            coordinator, "_startup_reconciliation", False
+        )
+        self._startup_bindings_deadline = None
+        self._startup_bindings_timer = None
         self.decision_reason = "initializing"
         self.decision_id = None
         self._last_decision = None
@@ -538,6 +548,15 @@ class RoomController:
                 )
             self.notify()
 
+    async def async_adopt_schedule(self, selection, guard):
+        """Migrate an application marker without changing desired settings."""
+        async with self._lock:
+            if self._stopped or not guard():
+                raise HomeAssistantError("schedule_changed")
+            if self.schedule_selection != selection:
+                self.schedule_selection = selection
+                await self.async_flush()
+
     async def async_restore_schedule(self, guard):
         async with self._lock:
             if self._stopped or not guard():
@@ -624,6 +643,9 @@ class RoomController:
 
     def async_stop(self):
         self._stopped = True
+        if self._startup_bindings_timer is not None:
+            self._startup_bindings_timer.cancel()
+            self._startup_bindings_timer = None
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._unsubscribers.clear()
@@ -701,6 +723,36 @@ class RoomController:
                 await self.async_flush()
         self.command_status = "pending"
         self.errors = {}
+        if self._startup_bindings_pending and self._startup_bindings_deadline is None:
+            self._startup_bindings_deadline = monotonic() + 60
+            self._startup_bindings_timer = asyncio.get_running_loop().call_later(
+                60, self._retry, None
+            )
+        waiting_for_bindings = (
+            self.config.heating_control_enabled
+            and self._startup_bindings_pending
+            and monotonic() < self._startup_bindings_deadline
+            and self.hvac_mode == "heat"
+            and self.temperature is not None
+            and self.own_demand
+        )
+        if waiting_for_bindings:
+            controls = self.config.thermostat_controls or {}
+            bindings = list(self.config.thermostats)
+            for entity in self.config.thermostats:
+                control = controls.get(entity, {})
+                bindings.extend(
+                    value
+                    for value in (
+                        control.get("opening_entity"),
+                        control.get("accuracy_entity"),
+                    )
+                    if value
+                )
+            if any(
+                not self._available(self.hass.states.get(entity)) for entity in bindings
+            ):
+                return
         for entity in self.config.thermostats:
             state = self.hass.states.get(entity)
             if not self._available(state):
@@ -718,10 +770,12 @@ class RoomController:
                     opening = controls.get("opening_entity")
                     if not opening:
                         raise HomeAssistantError("opening_binding_missing")
-                    await self._async_control_number(
-                        opening,
-                        self.config.working_opening if self.heating_allowed else 0,
-                    )
+                    # Preserve the physical opening while startup relay state is unresolved.
+                    if not self.startup_reconciliation:
+                        await self._async_control_number(
+                            opening,
+                            self.config.working_opening if self.heating_allowed else 0,
+                        )
                     if controls.get("accuracy_entity"):
                         await self._async_control_number(
                             controls["accuracy_entity"], self.config.physical_accuracy
@@ -746,6 +800,15 @@ class RoomController:
                             blocking=True,
                         )
             except (HomeAssistantError, ValueError, TypeError) as err:
+                if waiting_for_bindings and isinstance(err, ControlUnavailable):
+                    await self.coordinator.async_evaluate_control(context=context)
+                    if (
+                        monotonic() < self._startup_bindings_deadline
+                        and self.hvac_mode == "heat"
+                        and self.temperature is not None
+                        and self.own_demand
+                    ):
+                        return
                 self.errors[entity] = safe_error(err)
                 if self.config.heating_control_enabled:
                     try:
@@ -755,10 +818,21 @@ class RoomController:
                             {"entity_id": entity, "hvac_mode": "off"},
                         )
                     except HomeAssistantError as stop_error:
-                        self.errors[entity] += f"; stop_failed: {safe_error(stop_error)}"
+                        self.errors[entity] += (
+                            f"; stop_failed: {safe_error(stop_error)}"
+                        )
+        self._startup_bindings_pending = False
+        if self._startup_bindings_timer is not None:
+            self._startup_bindings_timer.cancel()
+            self._startup_bindings_timer = None
         await self._async_forward_temperature()
-        self._last_applied_heating = self.heating_allowed
-        self.command_status = "error" if self.errors else "sent"
+        if not self.startup_reconciliation:
+            self._last_applied_heating = self.heating_allowed
+        self.command_status = (
+            "error"
+            if self.errors
+            else ("pending" if self.startup_reconciliation else "sent")
+        )
         if self.errors != self._last_activity_errors:
             await self.coordinator.history.async_record(
                 "control_error" if self.errors else "control_recovered",
@@ -804,7 +878,7 @@ class RoomController:
     async def _async_control_number(self, entity, value):
         state = self.hass.states.get(entity)
         if not self._available(state):
-            raise HomeAssistantError(f"control_unavailable: {entity}")
+            raise ControlUnavailable(f"control_unavailable: {entity}")
         minimum = float(state.attributes.get("min", -math.inf))
         maximum = float(state.attributes.get("max", math.inf))
         step = float(state.attributes.get("step", 1))

@@ -6,6 +6,21 @@ This changelog starts with the documentation work below. Earlier development and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+### Added
+
+- Room binary sensors show the latest completed boiler request and opportunistic heating decisions.
+
+### Fixed
+
+- Preserve manual temperature changes across midnight and interruptions in a continuous schedule window.
+- Wait up to 60 seconds for startup control bindings before normal safety handling, avoiding premature thermostat shutdown while devices restore.
+
+### Upgrade notes
+
+- Legacy combined entries have no automatic migration; review the migration and safety guidance in the README.
+
 ## [0.6.0-beta.1] - 2026-12-12
 
 ### Added

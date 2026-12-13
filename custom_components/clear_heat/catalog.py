@@ -33,7 +33,12 @@ class HeatingCoordinator:
         self.boiler_entity = None
         self.boiler_error = None
         self._control_lock = asyncio.Lock()
+        self.room_decisions = None
+        self._decision_generation = 0
         self.reloading_entries = 0
+        self._startup_reconciliation = not hass.is_running
+        self._startup_deadline = None
+        self._startup_timer = None
         self._last_boiler_decision = None
         self._boiler_decision_id = None
         self._boiler_unsubscribe = None
@@ -86,6 +91,12 @@ class HeatingCoordinator:
     def notify(self):
         for listener in tuple(self._listeners):
             listener()
+
+    def invalidate_room_decisions(self):
+        self._decision_generation += 1
+        if self.room_decisions is not None:
+            self.room_decisions = None
+            self.notify()
 
     def snapshot(self):
         return {
@@ -233,6 +244,7 @@ class HeatingCoordinator:
         return results
 
     async def async_configure_boiler(self, entity):
+        self.invalidate_room_decisions()
         if self.boiler_entity and self.boiler_entity != entity:
             await self._async_boiler_command(False)
         if self._boiler_unsubscribe:
@@ -241,6 +253,7 @@ class HeatingCoordinator:
         if self._boiler_retry_unsubscribe:
             self._boiler_retry_unsubscribe()
             self._boiler_retry_unsubscribe = None
+        self.invalidate_room_decisions()
         self.boiler_entity = entity
         if entity:
             self._boiler_retry_unsubscribe = async_track_time_interval(
@@ -254,6 +267,10 @@ class HeatingCoordinator:
         await self.async_evaluate_control()
 
     async def async_release_boiler(self):
+        self.invalidate_room_decisions()
+        if self._startup_timer is not None:
+            self._startup_timer.cancel()
+            self._startup_timer = None
         # Unload must not alter a switch owned by another integration.
         if self._boiler_unsubscribe:
             self._boiler_unsubscribe()
@@ -265,12 +282,21 @@ class HeatingCoordinator:
         self.boiler_error = None
 
     @callback
+    def _finish_startup_reconciliation(self):
+        self._startup_timer = None
+        self._startup_reconciliation = False
+        self.hass.async_create_task(self.async_evaluate_control())
+
+    @callback
     def _retry_boiler(self, _now):
         self.hass.async_create_task(self.async_evaluate_control())
 
     @callback
     def _boiler_changed(self, event):
         state = event.data.get("new_state")
+        # A fresh post-start report resolves the initial snapshot, including off.
+        if self.hass.is_running and state is not None and state.state in ("on", "off"):
+            self._startup_reconciliation = False
         self.hass.async_create_task(
             self.history.async_record(
                 "observation",
@@ -340,8 +366,14 @@ class HeatingCoordinator:
     async def async_evaluate_control(self, context=None):
         # This method is called with a room lock held: never acquire room locks here.
         async with self._control_lock:
+            self.invalidate_room_decisions()
             if not self.hass.is_running or self.reloading_entries:
                 return
+            generation = self._decision_generation
+            room_registry = dict(self.rooms)
+            boiler_entity = self.boiler_entity
+            manager_entry_id = self.manager_entry_id
+            decisions = {}
             rooms = [
                 r
                 for r in self.rooms.values()
@@ -372,6 +404,22 @@ class HeatingCoordinator:
                 self.hass.states.get(self.boiler_entity) if self.boiler_entity else None
             )
             observed_on = bool(state and state.state == "on")
+            if self._startup_reconciliation:
+                if self._startup_deadline is None:
+                    # One existing control retry period bounds unresolved startup state.
+                    self._startup_deadline = monotonic() + 60
+                    self._startup_timer = asyncio.get_running_loop().call_later(
+                        60, self._finish_startup_reconciliation
+                    )
+                if (
+                    observed_on
+                    or monotonic() >= self._startup_deadline
+                    or not self.boiler_entity
+                ):
+                    self._startup_reconciliation = False
+            if not self._startup_reconciliation and self._startup_timer is not None:
+                self._startup_timer.cancel()
+                self._startup_timer = None
             boiler_decision = (
                 self.boiler_entity,
                 bool(eligible),
@@ -420,6 +468,23 @@ class HeatingCoordinator:
                 )
                 allowed = result.heating and room.control_usable
                 reason = result.reason if room.control_usable else "control_unavailable"
+                request = room in eligible
+                opportunistic = allowed and reason == "opportunistic_heating"
+                if (
+                    not request
+                    and room.config.opportunistic_heating
+                    and reason == "within_hysteresis"
+                    and (state is None or state.state not in ("on", "off"))
+                ):
+                    opportunistic = None
+                decisions[room.entry_id] = (request, opportunistic)
+                was_pending = room.startup_reconciliation
+                room.startup_reconciliation = (
+                    self._startup_reconciliation
+                    and room.config.opportunistic_heating
+                    and reason == "within_hysteresis"
+                    and room.control_usable
+                )
                 if (
                     room.config.estimate_expected_heating
                     or room.config.adaptive_early_stop
@@ -446,8 +511,12 @@ class HeatingCoordinator:
                     "opportunistic": room.config.opportunistic_heating,
                     "boiler_observed_on": observed_on,
                     "control_usable": room.control_usable,
+                    "startup_reconciliation": room.startup_reconciliation,
                 }
-                changed = (room.heating_allowed, room.decision_reason) != (
+                changed = was_pending != room.startup_reconciliation or (
+                    room.heating_allowed,
+                    room.decision_reason,
+                ) != (
                     allowed,
                     reason,
                 )
@@ -479,4 +548,12 @@ class HeatingCoordinator:
                 if changed:
                     room.notify()
                     self.hass.async_create_task(room.async_reconcile())
+            if (
+                generation == self._decision_generation
+                and room_registry == self.rooms
+                and boiler_entity == self.boiler_entity
+                and manager_entry_id == self.manager_entry_id
+                and not self.reloading_entries
+            ):
+                self.room_decisions = decisions
             self.notify()

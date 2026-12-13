@@ -1,7 +1,10 @@
 """Scheduler ownership, durable restoration, and weekly conflict regressions."""
 
 import asyncio
+import sys
 from copy import deepcopy
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,8 +12,40 @@ from test_backend import backend  # noqa: F401 - shared HA boundary fixture
 
 
 @pytest.fixture
-def scheduled(backend):  # noqa: F811 - imported pytest fixture
+def scheduled(backend, monkeypatch):  # noqa: F811 - imported pytest fixture
     backend.coordinator.history.async_record = AsyncMock()
+    backend.now = datetime(2026, 12, 11, 10, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return backend.now.astimezone(tz)
+
+    monkeypatch.setattr(
+        sys.modules[backend.coordinator.scheduler.__module__], "datetime", Clock
+    )
+    backend.definitions = {
+        entity: {
+            day: [{"from": "00:00", "to": "12:00"}]
+            for day in (
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+            )
+        }
+        for entity in ("schedule.foo", "schedule.bar")
+    }
+
+    async def services(domain, service, data, **kwargs):
+        if (domain, service) == ("schedule", "get_schedule"):
+            entity = data["entity_id"]
+            return {entity: backend.definitions.get(entity)}
+
+    backend.hass.services.async_call.side_effect = services
     return backend
 
 
@@ -65,7 +100,7 @@ def test_schedule_off_restores_exact_baseline(scheduled, baseline_preset):
             "manual_temperature": 22,
         }
         assert room.schedule_restore == baseline
-        assert room.schedule_selection == "first:night"
+        assert room.schedule_selection.startswith("first:night:window-v2:")
         scheduled.state("schedule.foo", "off")
         await scheduler.async_evaluate()
         assert desired(room) == baseline
@@ -86,7 +121,7 @@ def test_baseline_survives_room_restart(scheduled):
         restored = scheduled.room()
         await restored.async_load()
         assert restored.schedule_restore == baseline
-        assert restored.schedule_selection == "first:night"
+        assert restored.schedule_selection.startswith("first:night:window-v2:")
         assert restored.target_temperature == 18
         await scheduler.async_evaluate()
         assert restored.schedule_restore == baseline
@@ -109,7 +144,7 @@ def test_sequential_schedules_keep_original_baseline(scheduled):
         scheduled.state("schedule.bar", "on")
         await scheduler.async_evaluate()
         assert (room.preset_id, room.target_temperature) == ("away", 15)
-        assert room.schedule_selection == "second:away"
+        assert room.schedule_selection.startswith("second:away:window-v2:")
         assert room.schedule_restore == baseline
         scheduled.state("schedule.bar", "off")
         await scheduler.async_evaluate()
@@ -165,10 +200,12 @@ def test_conflict_applies_neither_preset_and_restores_baseline(
 def test_unavailable_schedule_fails_closed(scheduled, invalid_state, previously_active):
     async def scenario():
         room, scheduler = await setup_room(scheduled)
-        baseline = desired(room)
         scheduled.state("schedule.foo", "on")
         if previously_active:
             await scheduler.async_evaluate()
+        before = desired(room)
+        restore = deepcopy(room.schedule_restore)
+        marker = room.schedule_selection
         if invalid_state is None:
             scheduler.bindings["second"]["schedule_entity"] = "schedule.missing"
         else:
@@ -178,9 +215,9 @@ def test_unavailable_schedule_fails_closed(scheduled, invalid_state, previously_
         assert scheduler.errors == [
             "schedule.missing" if invalid_state is None else "schedule.bar"
         ]
-        assert desired(room) == baseline
-        assert room.schedule_restore is None
-        assert room.schedule_selection is None
+        assert desired(room) == before
+        assert room.schedule_restore == restore
+        assert room.schedule_selection == marker
 
     asyncio.run(scenario())
 
@@ -208,7 +245,10 @@ def test_room_save_failure_rolls_back_schedule_snapshot_and_target(
         assert room.schedule_restore == before["schedule_restore"]
         assert room.schedule_selection == before["schedule_selection"]
         assert scheduled.Store.data[room._store.key] == stored
-        scheduled.hass.services.async_call.assert_not_called()
+        assert all(
+            call.args[:2] == ("schedule", "get_schedule")
+            for call in scheduled.hass.services.async_call.await_args_list
+        )
         room._store.async_save = original_save
         await scheduler.async_evaluate()
         assert not scheduler.errors
@@ -278,6 +318,7 @@ def test_new_schedule_interval_after_restart_captures_manual_baseline(scheduled)
         # HA was stopped across the off boundary and the next interval's start.
         restored = scheduled.room()
         await restored.async_load()
+        scheduled.now = datetime(2026, 12, 12, 10, tzinfo=UTC)
         scheduled.state("schedule.foo", "on", next_event="2026-12-12T12:00:00+00:00")
         scheduler._decision = None
         scheduler._completed_rooms.clear()
@@ -315,5 +356,158 @@ def test_linking_active_schedule_preserves_existing_preset(scheduled):
         await scheduler.async_evaluate()
         assert desired(room) == manual
         assert room.preset_id == "none"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("blip", ["unknown", "unavailable"])
+@pytest.mark.parametrize("restart", [False, True])
+def test_manual_survives_midnight_attributes_and_blip(scheduled, blip, restart):
+    async def scenario():
+        room, scheduler = await setup_room(scheduled)
+        scheduled.definitions["schedule.foo"] = {
+            "friday": [{"from": "22:00", "to": "24:00"}],
+            "saturday": [{"from": "00:00", "to": "12:00"}],
+        }
+        scheduled.now = datetime(2026, 12, 11, 23, tzinfo=UTC)
+        scheduled.state("schedule.foo", "on", next_event="midnight")
+        await scheduler.async_evaluate()
+        marker = room.schedule_selection
+        await room.async_set_temperature(23)
+        scheduled.now = datetime(2026, 12, 12, 1, tzinfo=UTC)
+        scheduled.state("schedule.foo", blip)
+        await scheduler.async_evaluate()
+        if restart:
+            room = scheduled.room()
+            await room.async_load()
+            scheduler._decision = None
+            scheduler._completed_rooms.clear()
+            scheduler._intervals.clear()
+        scheduled.state("schedule.foo", "on", next_event="noon", unrelated=42)
+        await scheduler.async_evaluate()
+        assert room.target_temperature == 23
+        assert room.schedule_selection == marker
+        scheduled.state("schedule.foo", "off")
+        await scheduler.async_evaluate()
+        scheduled.now = datetime(2026, 12, 18, 23, tzinfo=UTC)
+        scheduled.state("schedule.foo", "on")
+        await scheduler.async_evaluate()
+        assert room.target_temperature == 18
+
+    asyncio.run(scenario())
+
+
+def test_off_on_batched_reapplies_once_despite_partial_failure(scheduled):
+    async def scenario():
+        room, scheduler = await setup_room(scheduled)
+        second = scheduled.room("room2")
+        await second.async_load()
+        second.presets["night"]["temperatures"]["room2"] = 18
+        scheduled.state("schedule.foo", "on")
+        await scheduler.async_evaluate()
+        await room.async_set_temperature(23)
+        scheduler.request_evaluation = lambda: None
+        for value in ("off", "unknown", "on"):
+            scheduled.state("schedule.foo", value)
+            scheduler._state_changed(
+                SimpleNamespace(
+                    data={
+                        "entity_id": "schedule.foo",
+                        "new_state": scheduled.hass.states.get("schedule.foo"),
+                    }
+                )
+            )
+        save = second._store.async_save
+        second._store.async_save = AsyncMock(side_effect=OSError("full"))
+        await scheduler.async_evaluate()
+        assert room.target_temperature == 18
+        assert scheduler.errors
+        await room.async_set_temperature(24)
+        second._store.async_save = save
+        await scheduler.async_evaluate()
+        assert not scheduler.errors
+        assert room.target_temperature == 24
+        assert second.target_temperature == 18
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "legacy", ["first:night", "first:night:2026-12-11T12:00:00+00:00"]
+)
+def test_legacy_marker_migrates_without_applying_preset(scheduled, legacy):
+    async def scenario():
+        room, scheduler = await setup_room(scheduled)
+        room.schedule_selection = legacy
+        await room.async_set_temperature(23)
+        scheduled.state("schedule.foo", "on")
+        await scheduler.async_evaluate()
+        assert room.target_temperature == 23
+        assert "window-v2:" in room.schedule_selection
+        assert room._persisted["schedule_selection"] == room.schedule_selection
+
+    asyncio.run(scenario())
+
+
+def test_definition_read_failure_keeps_manual_and_sends_no_device_commands(scheduled):
+    async def scenario():
+        room, scheduler = await setup_room(scheduled)
+        scheduled.state("schedule.foo", "on")
+        await scheduler.async_evaluate()
+        await room.async_set_temperature(23)
+        marker = room.schedule_selection
+        scheduled.definitions["schedule.foo"] = None
+        scheduled.hass.services.async_call.reset_mock()
+        await scheduler.async_evaluate()
+        assert scheduler.status == "unavailable"
+        assert room.target_temperature == 23
+        assert room.schedule_selection == marker
+        assert all(
+            call.args[:2] == ("schedule", "get_schedule")
+            for call in scheduled.hass.services.async_call.await_args_list
+        )
+
+    asyncio.run(scenario())
+
+
+def test_touching_week_boundary_is_one_window(scheduled):
+    async def scenario():
+        room, scheduler = await setup_room(scheduled)
+        scheduled.definitions["schedule.foo"] = {
+            "sunday": [{"from": "22:00", "to": "24:00"}],
+            "monday": [{"from": "00:00", "to": "12:00"}],
+        }
+        scheduled.now = datetime(2026, 12, 13, 23, tzinfo=UTC)
+        scheduled.state("schedule.foo", "on")
+        await scheduler.async_evaluate()
+        marker = room.schedule_selection
+        await room.async_set_temperature(23)
+        scheduled.now = datetime(2026, 12, 14, 1, tzinfo=UTC)
+        scheduler._decision = None
+        scheduler._completed_rooms.clear()
+        await scheduler.async_evaluate()
+        assert room.target_temperature == 23
+        assert room.schedule_selection == marker
+
+    asyncio.run(scenario())
+
+
+def test_definition_change_during_read_does_not_apply_stale_choice(scheduled):
+    async def scenario():
+        room, scheduler = await setup_room(scheduled)
+        before = desired(room)
+        scheduled.state("schedule.foo", "on")
+        scheduler.request_evaluation = lambda: None
+        original = scheduled.hass.services.async_call.side_effect
+
+        async def changed(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            scheduler._generation += 1
+            return result
+
+        scheduled.hass.services.async_call.side_effect = changed
+        await scheduler.async_evaluate()
+        assert desired(room) == before
+        assert room.schedule_selection is None
 
     asyncio.run(scenario())

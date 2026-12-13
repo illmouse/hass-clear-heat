@@ -427,6 +427,12 @@
     "binary_sensor": {
       "window_open": {
         "name": "Window open"
+      },
+      "boiler_request": {
+        "name": "Boiler request"
+      },
+      "opportunistic_heating": {
+        "name": "Opportunistic heating"
       }
     },
     "number": {

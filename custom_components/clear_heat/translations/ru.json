@@ -427,6 +427,12 @@
     "binary_sensor": {
       "window_open": {
         "name": "Окно открыто"
+      },
+      "boiler_request": {
+        "name": "Запрос котлу"
+      },
+      "opportunistic_heating": {
+        "name": "Попутный нагрев"
       }
     },
     "number": {

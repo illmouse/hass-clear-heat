@@ -68,6 +68,7 @@ async def async_setup_entry(hass, entry):
     room = RoomController(hass, entry, coordinator)
     await room.async_load()
     entry.runtime_data = room
+    coordinator.invalidate_room_decisions()
     coordinator.rooms[entry.entry_id] = room
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -91,6 +92,7 @@ async def _async_update_options(hass, entry):
     # A reload is one logical replacement, not a disappearance of heat demand.
     async with coordinator._control_lock:
         coordinator.reloading_entries += 1
+        coordinator.invalidate_room_decisions()
     try:
         await hass.config_entries.async_reload(entry.entry_id)
     finally:
@@ -114,6 +116,7 @@ async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     room = entry.runtime_data
+    coordinator.invalidate_room_decisions()
     room.async_stop()
     async with room._lock:
         await room.async_flush()

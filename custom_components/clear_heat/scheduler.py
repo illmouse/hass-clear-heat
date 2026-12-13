@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
@@ -14,7 +15,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .errors import safe_error
-from .schedule_conflicts import find_conflicts
+from .schedule_conflicts import find_conflicts, weekly_intervals
 
 
 class PresetScheduler:
@@ -34,6 +35,9 @@ class PresetScheduler:
         self._generation = 0
         self._decision = None
         self._completed_rooms = set()
+        self._intervals = {}
+        self._reactivated = set()
+        self._definition_errors = set()
         self._last_report = None
         self.status = "idle"
         self.errors = []
@@ -135,6 +139,10 @@ class PresetScheduler:
     def _state_changed(self, event):
         entity = event.data.get("entity_id")
         if any(b["schedule_entity"] == entity for b in self.bindings.values()):
+            new = event.data.get("new_state")
+            if new is not None and new.state == "off":
+                self._reactivated.add(entity)
+                self._completed_rooms.clear()
             self._generation += 1
             self.request_evaluation()
 
@@ -166,20 +174,100 @@ class PresetScheduler:
                 invalid.append(item["schedule_entity"] + ": preset_not_found")
             elif state.state == "on":
                 active.append(item["id"])
+        invalid.extend(sorted(self._definition_errors))
         if invalid:
             return ("unavailable", tuple(sorted(invalid)))
         if len(active) > 1:
             return ("conflict", tuple(sorted(active)))
         if active:
             item = self.bindings[active[0]]
-            state = self.hass.states.get(item["schedule_entity"])
             return (
                 "active",
                 item["id"],
                 item["preset_id"],
-                str(state.attributes.get("next_event", "")),
+                self._intervals.get(item["schedule_entity"], ""),
             )
         return ("idle",)
+
+    async def _refresh_intervals(self):
+        """Identify connected native windows rather than changing next_event attributes."""
+        self._definition_errors.clear()
+        for item in tuple(self.bindings.values()):
+            entity = item["schedule_entity"]
+            state = self.hass.states.get(entity)
+            if not item["enabled"] or state is None or state.state != "on":
+                continue
+            try:
+                response = await self.hass.services.async_call(
+                    "schedule",
+                    "get_schedule",
+                    {"entity_id": entity},
+                    blocking=True,
+                    return_response=True,
+                )
+                definition = (
+                    response.get(entity) if isinstance(response, dict) else None
+                )
+                if not isinstance(definition, dict):
+                    raise TypeError("schedule_definition_unavailable")
+                blocks = sorted(
+                    (day * 86400 + start, day * 86400 + end)
+                    for day, start, end in weekly_intervals(definition)
+                )
+                merged = []
+                for start, end in sorted(
+                    (start + shift, end + shift)
+                    for shift in (-604800, 0, 604800)
+                    for start, end in blocks
+                ):
+                    if merged and start <= merged[-1][1]:
+                        merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+                    else:
+                        merged.append((start, end))
+                now = datetime.now(UTC).astimezone(
+                    ZoneInfo(getattr(self.hass.config, "time_zone", "UTC"))
+                )
+                monday = now.replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                ) - timedelta(days=now.weekday())
+                position = (now - monday).total_seconds()
+                found = False
+                for start, end in merged:
+                    if start <= position < end:
+                        found = True
+                        token = (
+                            "continuous"
+                            if end - start >= 604800
+                            else (monday + timedelta(seconds=start)).isoformat()
+                            + "/"
+                            + (monday + timedelta(seconds=end)).isoformat()
+                        )
+                        self._intervals[entity] = "window-v2:" + token
+                        break
+                if not found:
+                    raise ValueError("schedule_definition_inconsistent")
+            except (HomeAssistantError, ValueError, TypeError, KeyError, OSError):
+                self._definition_errors.add(entity + ": definition_unavailable")
+
+    def _same_legacy_window(self, previous, decision):
+        """Adopt legacy markers without rewriting a manual target."""
+        prefix = ":".join(decision[1:3])
+        if previous == prefix:
+            return True
+        if not isinstance(previous, str) or not previous.startswith(prefix + ":"):
+            return False
+        legacy = previous[len(prefix) + 1 :]
+        if legacy.startswith("window-v2:"):
+            return False
+        try:
+            boundary = datetime.fromisoformat(legacy)
+            token = decision[3].removeprefix("window-v2:")
+            if token == "continuous":
+                return True
+            start, end = (datetime.fromisoformat(value) for value in token.split("/"))
+            return start < boundary <= end
+        except (ValueError, TypeError):
+            return False
 
     async def _report(self, key, message, entity):
         if key == self._last_report:
@@ -202,13 +290,18 @@ class PresetScheduler:
                 or self.coordinator.reloading_entries
             ):
                 return
+            generation = self._generation
+            await self._refresh_intervals()
+            if generation != self._generation or not self._running:
+                self.request_evaluation()
+                return
             decision = self._selection()
             self.status = decision[0]
             self.errors = []
             if decision != self._decision:
                 self._decision = decision
                 self._completed_rooms.clear()
-            if decision[0] != "active":
+            if decision[0] not in ("active", "unavailable"):
                 generation = self._generation
 
                 def restore_current():
@@ -259,10 +352,22 @@ class PresetScheduler:
                         self.request_evaluation()
                         break
                     selection = ":".join(filter(None, decision[1:]))
-                    if (
-                        room.entry_id in self._completed_rooms
-                        or room.schedule_selection == selection
+                    if room.entry_id in self._completed_rooms:
+                        continue
+                    reactivated = (
+                        self.bindings[decision[1]]["schedule_entity"]
+                        in self._reactivated
+                    )
+                    if not reactivated and (
+                        room.schedule_selection == selection
+                        or self._same_legacy_window(room.schedule_selection, decision)
                     ):
+                        try:
+                            await room.async_adopt_schedule(selection, current)
+                        except (HomeAssistantError, ValueError, OSError) as err:
+                            self.errors.append(f"{room.entry_id}: {safe_error(err)}")
+                        else:
+                            self._completed_rooms.add(room.entry_id)
                         continue
                     try:
                         await room.async_set_preset(
@@ -272,6 +377,10 @@ class PresetScheduler:
                         self.errors.append(f"{room.entry_id}: {safe_error(err)}")
                     else:
                         self._completed_rooms.add(room.entry_id)
+                if current() and not self.errors:
+                    self._reactivated.discard(
+                        self.bindings[decision[1]]["schedule_entity"]
+                    )
                 if current():
                     item = self.bindings[decision[1]]
                     preset = self.coordinator.presets[item["preset_id"]]
