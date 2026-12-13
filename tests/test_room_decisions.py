@@ -115,7 +115,9 @@ def test_repeated_evaluation_preserves_snapshot_until_new_result(runtime):  # no
         runtime.state("switch.boiler", "on")
         await coordinator.async_configure_boiler("switch.boiler")
         notifications = []
-        coordinator.async_add_listener(lambda: notifications.append(coordinator.room_decisions))
+        coordinator.async_add_listener(
+            lambda: notifications.append(coordinator.room_decisions)
+        )
         await coordinator.async_evaluate_control()
         assert notifications == [{room.entry_id: (True, False)}]
         room.hvac_mode = "off"
@@ -131,14 +133,17 @@ def test_cancelled_waiter_preserves_snapshot(runtime):  # noqa: F811
         room = controlled_room(runtime)
         coordinator = runtime.coordinator
         await coordinator.async_evaluate_control()
+        room.hvac_mode = "off"
+        await coordinator.async_evaluate_control()
+        completed_snapshot = coordinator.room_decisions
+        assert completed_snapshot == {room.entry_id: (False, False)}
         async with coordinator._control_lock:
             task = asyncio.create_task(coordinator.async_evaluate_control())
             await asyncio.sleep(0)
-            coordinator.room_decisions = {room.entry_id: (False, False)}
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-            assert coordinator.room_decisions == {room.entry_id: (False, False)}
+            assert coordinator.room_decisions is completed_snapshot
 
     run(runtime, scenario)
 
@@ -169,7 +174,8 @@ def test_invalidation_during_evaluation_prevents_stale_snapshot(runtime):  # noq
         room.hvac_mode = "off"
         task = asyncio.create_task(coordinator.async_evaluate_control())
         await started.wait()
-        coordinator.invalidate_room_decisions()
+        await coordinator.async_release_boiler()
+        assert coordinator.room_decisions is None
         resume.set()
         await task
         assert coordinator.room_decisions is None
